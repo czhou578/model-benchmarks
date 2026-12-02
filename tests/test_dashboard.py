@@ -270,3 +270,42 @@ def test_sandbox_reaches_the_page_data(tmp_path: Path) -> None:
     assert sb["sets"]["dev"] == {"runs": 2, "tasks": 2, "pass": rate, "hallucination": rate, "stops": {"report": 2},
                                  "median_tokens": 900, "median_min": 1.5}
     assert "agentpass" in dashboard.render(dashboard.build_payload(tmp_path), fragment=True)
+
+
+def _class_summary(run_dir: Path, version: int, by_class: dict) -> None:
+    """Add a decode-per-class result and a by_class comparison to the summary of *run_dir*."""
+    summary = json.loads((run_dir / "summary.json").read_text())
+    summary["decode_classes"] = {"config": {"benchmark_version": version}, "per_class": {
+        "prose": {"n_requests": 3, "n_success": 3, "tok_per_sec_median": 60.0, "tok_per_sec_min": 58.0,
+                  "tok_per_sec_max": 63.0, "reasoning_share_median": 0.9},
+        "math": {"n_requests": 3, "n_success": 0, "tok_per_sec_median": None},
+    }}
+    summary["spec_comparison"]["by_class"] = by_class
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+
+
+def test_collect_decode_classes_and_spec_by_class(tmp_path: Path) -> None:
+    run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=True, memory=False)
+    _class_summary(run_dir, 2, {"status": "completed", "per_class": {"code": {
+        "spec_enabled_tok_per_sec_median": 80.0, "spec_disabled_tok_per_sec_median": 40.0, "speedup": 2.0}}})
+    run = dashboard.collect_run(run_dir)
+
+    # The rows keep the class order of the result. A class without a rate keeps its row.
+    assert [row["x"] for row in run["decode_classes"]] == ["prose", "math"]
+    assert run["decode_classes"][0] == {"x": "prose", "median": 60.0, "min": 58.0, "max": 63.0,
+                                        "n_success": 3, "n_requests": 3, "reasoning_share": 0.9}
+    assert run["decode_classes"][1]["median"] is None
+    assert run["spec_classes"] == [{"x": "code", "spec": 80.0, "baseline": 40.0, "speedup": 2.0}]
+    html = dashboard.render(dashboard.build_payload(tmp_path), fragment=False)
+    assert 'id: "decode_classes"' in html and 'id: "spec_classes"' in html
+
+
+def test_old_or_failed_class_results_give_no_rows(tmp_path: Path) -> None:
+    # Version 1 measured reasoning text too. A failed by_class has no per_class.
+    run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=True, memory=False)
+    _class_summary(run_dir, 1, {"status": "failed", "errors": {"spec_enabled": "RuntimeError: x"}})
+    run = dashboard.collect_run(run_dir)
+    assert run["decode_classes"] == [] and run["spec_classes"] == []
+
+    bare = dashboard.collect_run(_write_run(tmp_path, "bare", "20261202_110000", spec=False, memory=False))
+    assert bare["decode_classes"] == [] and bare["spec_classes"] == []

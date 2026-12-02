@@ -44,6 +44,7 @@ JS_MODULES = [
     "bars.js",
     "lines.js",
     "scores.js",
+    "classes.js",
     "tasks.js",
     "sandbox.js",
 ]
@@ -166,6 +167,29 @@ def decode_rows(decode: dict[str, Any] | None) -> list[dict[str, Any]]:
             "output_tokens": v.get("actual_output_tokens"),
         }
         for length, v in by_int_key(decode)
+    ]
+
+
+def decode_class_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one row per prompt class, in the order of the result.
+
+    The rows hold rates of the answer text (``benchmark_version`` 2 or later).
+    Version 1 measured all output tokens, so a version 1 result gives no rows.
+    """
+    result = summary.get("decode_classes")
+    if not isinstance(result, dict) or ((result.get("config") or {}).get("benchmark_version") or 0) < 2:
+        return []
+    return [
+        {
+            "x": name,
+            "median": v.get("tok_per_sec_median"),
+            "min": v.get("tok_per_sec_min"),
+            "max": v.get("tok_per_sec_max"),
+            "n_success": v.get("n_success"),
+            "n_requests": v.get("n_requests"),
+            "reasoning_share": v.get("reasoning_share_median"),
+        }
+        for name, v in (result.get("per_class") or {}).items()
     ]
 
 
@@ -311,6 +335,22 @@ def spec_info(summary: dict[str, Any]) -> list[dict[str, Any]] | None:
     return rows
 
 
+def spec_class_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one row per prompt class of a completed ``spec_comparison.by_class``."""
+    by_class = (summary.get("spec_comparison") or {}).get("by_class")
+    if not isinstance(by_class, dict) or by_class.get("status") != "completed":
+        return []
+    return [
+        {
+            "x": name,
+            "spec": v.get("spec_enabled_tok_per_sec_median"),
+            "baseline": v.get("spec_disabled_tok_per_sec_median"),
+            "speedup": v.get("speedup"),
+        }
+        for name, v in (by_class.get("per_class") or {}).items()
+    ]
+
+
 def memory_info(run_dir: Path) -> dict[str, Any] | None:
     path = run_dir / "memory_samples.csv"
     if not path.exists():
@@ -397,11 +437,13 @@ def collect_run(run_dir: Path) -> dict[str, Any] | None:
         "deep_context": deep_context_rows(summary),
         "ttft_breakdown": ttft_breakdown_rows(summary),
         "decode": decode_rows(summary.get("decode")),
+        "decode_classes": decode_class_rows(summary),
         "concurrency": concurrency_rows(summary),
         "concurrency_prompt_mode": concurrency_prompt_mode(summary),
         "reasoning": reasoning_info(summary),
         "tool_calling": tool_calling_info(summary, run_dir),
         "spec": spec_info(summary),
+        "spec_classes": spec_class_rows(summary),
         "sandbox": sandbox_info(summary, run_dir),
         "gpu": {
             "power_avg_w": gpu.get("gpu_power_avg_w"),
