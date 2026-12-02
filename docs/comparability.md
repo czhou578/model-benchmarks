@@ -81,6 +81,8 @@ The decode benchmark per prompt class (`decode_classes.json`) adds no era. It ch
 
 The prefix cache probes (`prefix_cache.json`) add no era. They change no existing metric. Their results compare only within one `benchmark_version`.
 
+The mixed load benchmark (`mixed_load.json`) adds no era. It changes no existing metric. Its results compare only within one `benchmark_version`.
+
 The answer quality step (`quality.json`) adds no era and does not change `SCHEMA_VERSION`. Its results compare only within one `benchmark_version`.
 
 The sandbox step ([sandbox.md](sandbox.md)) adds no era. Its results compare only within one `benchmark_version`
@@ -170,3 +172,13 @@ Four runs of Qwen3.8-27B NVFP4 give the only same-model reference. The gate run 
 5. On one vLLM version, treat a decode or TTFT difference below about 2% as noise.
 6. Do not compare a `lite` tool-calling run with a full run.
 7. Compare the whole-run `energy_wh` only between runs with the same benchmarks.
+
+### Run setup checks
+
+Do these checks before you compare two runs of one model. Runs before December 2026 do not have the fields.
+
+1. Compare `model.revision` and `model.fingerprint` in `environment.json`. A different value means different weights. A `null` value means that the run does not prove its weights. Compare fingerprints only between runs with the same `model.source`.
+2. Compare `server_limits`. A different context limit, slot count (`max_num_seqs`), KV cache size, or KV cache dtype changes the concurrency and long-context results.
+3. Read `memory.swap_used_delta_kib` in `summary.json`. A value above 0 means that memory pressure moved pages to swap during the run. Such a run can be slow. Do not use it as a reference.
+
+These fields are new and change no old field, so `SCHEMA_VERSION` stays at 5.

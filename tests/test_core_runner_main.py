@@ -16,6 +16,7 @@ import benchmarks.concurrency
 import benchmarks.decode
 import benchmarks.decode_classes
 import benchmarks.latency
+import benchmarks.mixed_load
 import benchmarks.prefill
 import benchmarks.prefix_cache
 import benchmarks.quality
@@ -27,7 +28,7 @@ from harness.provenance import SCHEMA_VERSION
 
 ALL_STEPS = [
     "latency", "deep_context", "ttft_breakdown", "decode", "decode_classes", "reasoning",
-    "concurrency", "prefill_scaling", "prefix_cache", "flops_analysis", "tool_calling",
+    "concurrency", "mixed_load", "prefill_scaling", "prefix_cache", "flops_analysis", "tool_calling",
     "quality",
 ]
 
@@ -87,6 +88,7 @@ def _run_main(tmp_path, monkeypatch, *flags, tool_calling_error=None, extra_cfg=
     monkeypatch.setattr(core_runner, "GpuMonitor", _FakeMonitor)
     monkeypatch.setattr(core_runner, "collect_environment", lambda: {"gpu_name": "fake"})
     monkeypatch.setattr(core_runner, "fetch_server_version", lambda *args: "0.33.0")
+    monkeypatch.setattr(core_runner, "server_setup", lambda *args: {"model": {"id": "m"}, "server_limits": {}})
     monkeypatch.setattr(core_runner.time, "sleep", lambda s: None)
     _patch(monkeypatch, benchmarks.latency, "run_latency_sweep", fake("latency", {}))
     _patch(monkeypatch, benchmarks.latency, "run_deep_context", fake("deep_context", {}))
@@ -96,6 +98,7 @@ def _run_main(tmp_path, monkeypatch, *flags, tool_calling_error=None, extra_cfg=
         "config": {}, "per_class": {"code": {"n_success": 1, "per_request": [{}]}}, "class_range": {}}))
     _patch(monkeypatch, benchmarks.reasoning, "run_reasoning_benchmark", fake("reasoning", {}))
     _patch(monkeypatch, benchmarks.concurrency, "run_concurrency_test", fake("concurrency", {}))
+    _patch(monkeypatch, benchmarks.mixed_load, "run_mixed_load", fake("mixed_load", {"per_length": {}}))
     _patch(monkeypatch, benchmarks.prefill, "run_prefill_scaling", fake("prefill_scaling", {"per_length": {}}))
     _patch(monkeypatch, benchmarks.prefix_cache, "run_prefix_cache",
            fake("prefix_cache", {"status": "completed", "per_length": {}}))
@@ -135,7 +138,7 @@ def test_main_runs_all_steps_in_order(tmp_path, monkeypatch):
 
 def test_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):
     flags = ["--skip-latency", "--skip-ttft", "--skip-decode", "--skip-decode-classes", "--skip-reasoning",
-             "--skip-concurrency", "--skip-prefill", "--skip-prefix-cache"]
+             "--skip-concurrency", "--skip-mixed-load", "--skip-prefill", "--skip-prefix-cache"]
     calls, run_dir, summary = _run_main(tmp_path, monkeypatch, *flags)
     assert calls == ["deep_context", "flops_analysis", "tool_calling", "quality"]
     assert "latency" not in summary and "decode" not in summary and "decode_classes" not in summary
@@ -256,3 +259,13 @@ def test_sandbox_runs_last_and_a_failure_does_not_stop_the_run(tmp_path, monkeyp
     assert calls == ALL_STEPS and seen == ["fake-model"]
     assert summary["status"] == "completed"
     assert summary["sandbox"] == {"status": "failed", "error": "RuntimeError: no checkout"}
+
+
+def test_environment_records_the_model_and_summary_records_memory(tmp_path, monkeypatch):
+    points = iter([{"swap_used_kib": 10}, {"swap_used_kib": 25}])
+    monkeypatch.setattr(core_runner, "memory_point", lambda: next(points))
+    _, run_dir, summary = _run_main(tmp_path, monkeypatch)
+    env = json.loads((run_dir / "environment.json").read_text())
+    assert env["model"] == {"id": "m"} and env["server_limits"] == {}
+    assert env["gpu_name"] == "fake" and env["vllm_server_version"] == "0.33.0"
+    assert summary["memory"]["swap_used_delta_kib"] == 15

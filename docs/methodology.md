@@ -4,18 +4,18 @@ This page tells how `core_runner.py` takes each measurement. [results-schema.md]
 
 ## Run sequence
 
-1. The runner copies the model config to the run dir and writes `environment.json`.
+1. The runner copies the model config to the run dir and writes `environment.json`. It reads the start memory point from `/proc/meminfo`.
 2. In managed mode, it starts the server and writes `resolved_server.json`.
 3. It waits for readiness (`ModelClient.wait_until_ready`):
    - It polls `GET /v1/models` every `ready_poll_s` seconds until the server returns HTTP 200.
    - It then sends the request `"hi"` with `max_tokens` 1 until the server returns HTTP 200. In chat mode, the request goes to `/v1/chat/completions` with a `messages` body. With `endpoint.chat: false`, it goes to `/v1/completions` with a `prompt` body.
    - At the time limit, the `TimeoutError` holds the last error. For an HTTP error, this is the status and the server body.
-   - After readiness, it sends `GET /version` and writes the server vLLM version to `environment.json`.
+   - After readiness, it sends `GET /version`, `GET /v1/models`, and `GET /metrics`. It writes the server vLLM version, the model identity, and the server limits to `environment.json`.
 4. It starts the GPU monitor.
-5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, prefill scaling, prefix cache probes, FLOP analysis, tool calling, answer quality, speculative decoding comparison.
-6. It stops the GPU monitor and the managed server, and writes `summary.json`.
+5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, mixed load, prefill scaling, prefix cache probes, FLOP analysis, tool calling, answer quality, speculative decoding comparison.
+6. It reads the end memory point. It stops the GPU monitor and the managed server, and writes `summary.json`.
 
-The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency and answer quality benchmarks.
+The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency, mixed load, and answer quality benchmarks.
 
 ## Client-side TTFT
 
@@ -38,6 +38,7 @@ Most of these values have no model config key. The table names the key where one
 | Decode per prompt class | three fixed prompts per class in `benchmarks/decode_classes.py` | `decode_class_reasoning_max_tokens` (4096) + `decode_class_answer_tokens` (256); the client stops after the answer tokens | `decode_class_repeats` (1) per prompt | new UUID per request | none |
 | Reasoning | `reasoning_prompts` | `reasoning_max_tokens` (4096) | 1 | new UUID per request | none |
 | Concurrency | `build_distinct_prompts`: a distinct prompt per request, calibrated to 256 tokens | `concurrency_max_tokens` | `concurrency_requests_per_level` | new UUID per request, when the server accepts `cache_salt` | none |
+| Mixed load | document text with a new tag, calibrated to the exact length; a story prompt for the decode stream | 1; the decode stream gets 256, then a budget | 1 per length and arrival count | new UUID per request, when the server accepts `cache_salt` | none |
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
 | Prefix cache probes | document text with a new tag, calibrated to the exact length | 1 | `prefix_cache_repetitions` × 3 | new UUID per repetition, shared by its cold, warm, and edit requests | one warm-up request per length |
 | Tool calling | the task prompts | `tool_calling_max_tokens` | `tool_calling_repeats` (default 1) | new UUID per request | 0.5 s pause between tasks |
@@ -168,6 +169,18 @@ Each request sends its own prompt (`prompt_mode: "distinct"`):
 - A request can stop at the end-of-sequence token before `max_tokens`. So output lengths can differ.
 - When `concurrency_requests_per_level` is below a level, fewer requests than workers run at that level. The runner prints a warning at the start.
 
+## Mixed load
+
+Several agents often share one server. One agent decodes a long answer, and another agent sends a long history. The concurrency benchmark sends equal short requests, so it does not show this case.
+
+- A decode stream alone gives the baseline rate: a story prompt, 256 tokens, with per-chunk usage. The kind of decode text does not matter.
+- For each length in `mixed_load_lengths` and each count in `mixed_load_arrivals`, that count of long prompts arrives together without a decode stream, with `max_tokens` 1. This gives the baseline TTFT.
+- Then a new decode stream starts. After the baseline decode TTFT plus 2 s, the same count of new long prompts arrives together.
+- Each long prompt starts with a new tag. Each request also gets a new salt when the server accepts `cache_salt`. So no long prompt hits the prefix cache. The prefill window starts when the first long request starts. It ends at the last first token of a long request. `cut_stream` cuts the decode stream into the parts before, during, and after the window. An event time is the request start plus the TTFT plus the sum of the earlier gaps.
+- The decode budget is the baseline rate × (2 s + 2 × the longest baseline TTFT + 2 s), at most `mixed_load_max_decode_tokens`. A stream that ends before the window end gives `status: stream_ended_early` and no rate during the window.
+- After an out-of-memory error or a lost connection, the benchmark skips all later lengths in the list.
+- Limits: the client gives no event callback and no absolute event times. So the long prompts arrive after a fixed time, not after a token count. The request start is `time.time()` before the call, not the start time inside the client.
+
 ## Speculative decoding comparison (`--compare-spec`)
 
 The comparison needs managed mode and `speculative_config`. It runs after all other benchmarks:
@@ -249,8 +262,8 @@ The estimator reads all dimensions from the config. It supports full attention, 
 - One machine: the results in this repo come from one DGX Spark. `environment.json` records no CPU, OS, or host memory data.
 - Client-side timing: TTFT and the rates use the client wall clock. They include HTTP and network time.
 - Small samples: the default repeats are 10 or 5. The decode and reasoning benchmarks send one request per setting. The runner has no seed option and no run-level repeats.
-- No model revision: `resolved_server.json` records the server command, which names the model repository. `environment.json` records the GPU, driver, CUDA, torch, and vLLM versions. No file records a model revision or a weight checksum.
+- Model revision: `model.revision` and `model.fingerprint` in `environment.json` come from the runner's own Hugging Face cache. A server in a container with another cache, or a model path that the runner cannot see, gives `null`. A local folder has no revision, and its fingerprint uses the file sizes, not the weight data.
 - Version source: `environment.json` reads the torch and vLLM versions from the Python that runs `core_runner.py`. A managed server from another environment can use other versions. From era E3, `vllm_server_version` holds the version that the server reports. Use it for the server version.
-- External mode: the runner writes no `resolved_server.json` and no `vllm.log`. The run dir does not record the server settings.
+- External mode: the runner writes no `resolved_server.json` and no `vllm.log`. Of the server settings, the run dir records only the `server_limits` that the server reports.
 - Token estimates: reasoning token counts use tiktoken `cl100k_base`, not the model tokenizer.
 - FLOP analysis: it supports Qwen3.5-family models only (Gated DeltaNet and full attention, with a MoE or a dense FFN).
