@@ -229,6 +229,22 @@ def test_collect_tool_calling_spec_and_ttft_split(tmp_path: Path) -> None:
     }]
 
 
+def test_deep_context_rows_hold_the_decode_rate_at_depth(tmp_path: Path) -> None:
+    run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=False, memory=False)
+    summary = json.loads((run_dir / "summary.json").read_text())
+    summary["deep_context"] = {
+        "65536": {"ttft_median_s": 20.0, "status": "success", "decode_median_tok_s": 37.2,
+                  "event_gap_median_ms": 100.7, "decode_reasoning_share": 0.25},
+        "32768": {"ttft_median_s": 9.0, "status": "success"},  # a run before the decode fields
+    }
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+    short, deep = dashboard.collect_run(run_dir)["deep_context"]
+    assert (short["x"], short["decode_tps"], short["event_gap_ms"]) == (32768, None, None)
+    assert (deep["x"], deep["decode_tps"], deep["event_gap_ms"], deep["reasoning_share"]) == (65536, 37.2, 100.7, 0.25)
+    assert deep["ttft_median_ms"] == 20000.0
+    assert 'id: "deep_decode"' in dashboard.render(dashboard.build_payload(tmp_path), fragment=False)
+
+
 def test_tool_calling_task_set_comes_from_the_detail_file(tmp_path: Path) -> None:
     lite_dir = _write_run(tmp_path, "lite-model", "20261107_120000", spec=False, memory=False)
     (lite_dir / "tool_calling.json").write_text(json.dumps({

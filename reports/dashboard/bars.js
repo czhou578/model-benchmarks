@@ -165,6 +165,39 @@
     },
   });
   CHARTS.push({
+    order: 41,
+    id: "deep_decode", title: "Decode speed at context depth",
+    sub: "Median output tokens per second for one request, after a 32K or 64K token prompt. The rate covers reasoning text and answer text.",
+    when: function (runs) { return runs.some(function (r) { return (r.deep_context || []).some(function (p) { return isNum(p.decode_tps); }); }); },
+    draw: function (plot, runs, width) {
+      var rs = runs.filter(function (r) { return (r.deep_context || []).some(function (p) { return isNum(p.decode_tps); }); });
+      var xs = xUnion(rs, "deep_context");
+      var rate = function (v) { return isNum(v) ? fmt(v, 1) + " tok/s" : "–"; };
+      var gap = function (v) { return isNum(v) ? fmt(v, 1) + " ms" : "–"; };
+      var ok = gcol(plot, {
+        width: width, aria: "Decode speed at context depth", yFmt: rate,
+        groups: xs.map(function (x) {
+          return {
+            label: fmtTokens(x) + " tokens",
+            bars: rs.map(function (r) {
+              return { color: r.color, name: r.label, value: at(r.deep_context, x, "decode_tps"), extra: [
+                { value: gap(at(r.deep_context, x, "event_gap_ms")), label: "median gap between stream events" },
+                { value: fmtPct(at(r.deep_context, x, "reasoning_share")), label: "reasoning share of the output" },
+              ] };
+            }),
+          };
+        }),
+      });
+      return {
+        ok: ok, legendKind: "rect", runs: rs,
+        cols: ["Run"].concat(xs.map(function (x) { return fmtTokens(x) + " tok/s"; }), xs.map(function (x) { return fmtTokens(x) + " event gap"; })),
+        rows: rs.map(function (r) {
+          return { run: r, cells: xs.map(function (x) { return fmt(at(r.deep_context, x, "decode_tps"), 1); }).concat(xs.map(function (x) { return gap(at(r.deep_context, x, "event_gap_ms")); })) };
+        }),
+      };
+    },
+  });
+  CHARTS.push({
     order: 50,
     id: "reasoning", title: "Thinking tokens",
     sub: "Mean reasoning tokens per prompt. The output cap is 1,024 tokens in older runs and 4,096 in newer runs.",
