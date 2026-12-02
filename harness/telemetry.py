@@ -5,6 +5,7 @@ from __future__ import annotations
 import bisect
 import csv
 import itertools
+import os
 import shutil
 import statistics
 import threading
@@ -18,7 +19,34 @@ from harness.paths import repo_relative
 THERMAL_DIR = Path("/sys/class/thermal")
 # Columns added after the first CSV layout. They go after the sorted older
 # columns, so each older column keeps its position in gpu_samples.csv.
-_APPENDED_COLUMNS = ("gpu_temp_c", "sys_temp_c", "sys_temp_zone")
+_APPENDED_COLUMNS = ("gpu_temp_c", "sys_temp_c", "sys_temp_zone", "cpu_busy_cores")
+PROC_STAT = Path("/proc/stat")
+
+
+def _cpu_times(stat_file: Path) -> tuple[int, int] | None:
+    """Return the busy and the total CPU time of all cores from the first line of /proc/stat.
+
+    The unit is clock ticks since boot. Idle time and I/O wait time are not
+    busy time. A file that the function cannot read or parse gives ``None``.
+    """
+    try:
+        with open(stat_file) as f:
+            fields = [int(x) for x in f.readline().split()[1:]]
+    except (OSError, ValueError):
+        return None
+    if len(fields) < 5:
+        return None
+    total = sum(fields[:8])  # user, nice, system, idle, iowait, irq, softirq, steal
+    return total - fields[3] - fields[4], total
+
+
+def _cpu_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the average and the peak number of busy CPU cores."""
+    busy = [s["cpu_busy_cores"] for s in samples if s.get("cpu_busy_cores") is not None]
+    return {
+        "cpu_busy_cores_avg": round(statistics.mean(busy), 2) if busy else None,
+        "cpu_busy_cores_peak": round(max(busy), 2) if busy else None,
+    }
 
 
 def _find_thermal_zones(root: Path) -> list[tuple[str, Path]]:
@@ -197,6 +225,7 @@ def _window_summary(
         result["idle_base_power_w"] = idle_base
         result["energy_above_idle_wh"] = energy_above_wh
     result.update(_temp_summary(samples))
+    result.update(_cpu_summary(samples))
     return result
 
 
@@ -214,7 +243,8 @@ class GpuMonitor:
         "gpu_temp_c",
     )
 
-    def __init__(self, out_dir: Path, interval_s: float = 1.0, thermal_dir: Path = THERMAL_DIR):
+    def __init__(self, out_dir: Path, interval_s: float = 1.0, thermal_dir: Path = THERMAL_DIR,
+                 stat_file: Path = PROC_STAT):
         self.out_dir = out_dir
         self.interval_s = interval_s
         self._stop = threading.Event()
@@ -227,6 +257,8 @@ class GpuMonitor:
         self._idle_samples: list[dict[str, Any]] = []
         self._column_mismatch_warned = False
         self._thermal_zones = _find_thermal_zones(thermal_dir)
+        self._stat_file = stat_file
+        self._cpu_prev = _cpu_times(stat_file)
 
     def _parse_row(self, out: str) -> dict[str, Any]:
         """Parse one nvidia-smi CSV line into a row dict.
@@ -263,7 +295,16 @@ class GpuMonitor:
                 parsed = self._parse_row(out)
                 row.update(parsed)
         row["sys_temp_c"], row["sys_temp_zone"] = _hottest_zone(self._thermal_zones)
+        row["cpu_busy_cores"] = self._cpu_busy_cores()
         return row
+
+    def _cpu_busy_cores(self) -> float | None:
+        """Return the mean number of busy CPU cores since the last call, for all processes of the system."""
+        prev, now = self._cpu_prev, _cpu_times(self._stat_file)
+        self._cpu_prev = now
+        if prev is None or now is None or now[1] <= prev[1]:
+            return None
+        return round((now[0] - prev[0]) / (now[1] - prev[1]) * (os.cpu_count() or 1), 2)
 
     def _loop(self):
         while not self._stop.is_set():
@@ -343,5 +384,6 @@ class GpuMonitor:
             summary["duration_s"] = round(self.samples[-1]["t"] - self.samples[0]["t"], 2)
             summary["energy_wh"] = round(energy_wh, 4)
         summary.update(_temp_summary(self.samples))
+        summary.update(_cpu_summary(self.samples))
         return summary
 

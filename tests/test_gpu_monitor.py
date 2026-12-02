@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from harness import telemetry
 from harness.telemetry import GpuMonitor, _hottest_zone
 
 KEYS = GpuMonitor.KEYS
@@ -126,3 +127,38 @@ def test_the_csv_keeps_the_old_columns_first_and_the_summary_has_temperatures(
     assert summary["sys_temp_avg_c"] == 52.0
     assert summary["sys_temp_peak_c"] == 60.0
     assert summary["sys_temp_peak_zone"] == "soc"
+
+
+def test_the_monitor_records_the_busy_cpu_cores(tmp_path: Path, monkeypatch) -> None:
+    stat = tmp_path / "stat"
+    # user nice system idle iowait irq softirq steal: 1000 ticks in total, 200 of them busy.
+    stat.write_text("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 2 3 4 5 6 7 8 9 10\n")
+    monkeypatch.setattr(telemetry.os, "cpu_count", lambda: 20)
+    monitor = GpuMonitor(tmp_path, thermal_dir=tmp_path / "missing", stat_file=stat)
+    monitor.has_nvidia_smi = False
+
+    # 1000 more ticks, 300 of them busy: 30% of 20 cores.
+    stat.write_text("cpu  300 0 200 1300 200 0 0 0 0 0\n")
+    assert monitor._sample_once()["cpu_busy_cores"] == 6.0
+    # No new tick since the last sample, a bad file, and a missing file give None.
+    assert monitor._sample_once()["cpu_busy_cores"] is None
+    stat.write_text("cpu  not numbers\n")
+    assert monitor._sample_once()["cpu_busy_cores"] is None
+    assert telemetry._cpu_times(tmp_path / "no-file") is None
+
+
+def test_the_summaries_and_the_csv_hold_the_busy_cpu_cores(tmp_path: Path) -> None:
+    monitor = GpuMonitor(tmp_path, thermal_dir=tmp_path / "missing", stat_file=tmp_path / "missing")
+    monitor.samples = [{"t": 1.0, "gpu_power_w": 30.0, "cpu_busy_cores": None},
+                       {"t": 2.0, "gpu_power_w": 30.0, "cpu_busy_cores": 1.5},
+                       {"t": 3.0, "gpu_power_w": 30.0, "cpu_busy_cores": 4.0}]
+    window = telemetry._window_summary(monitor.samples, [], monitor.samples, 1.0, 3.0)
+    assert (window["cpu_busy_cores_avg"], window["cpu_busy_cores_peak"]) == (2.75, 4.0)
+
+    summary = monitor.stop()
+
+    assert (summary["cpu_busy_cores_avg"], summary["cpu_busy_cores_peak"]) == (2.75, 4.0)
+    with open(tmp_path / "gpu_samples.csv", newline="") as f:
+        assert next(csv.reader(f)) == ["gpu_power_w", "t", "cpu_busy_cores"]
+    assert telemetry._cpu_summary([{"t": 1.0}]) == {"cpu_busy_cores_avg": None, "cpu_busy_cores_peak": None}
+

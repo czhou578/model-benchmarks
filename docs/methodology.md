@@ -188,6 +188,7 @@ In steps 2 and 3, the runner also runs the per-class decode benchmark (`run_deco
 - In the same sample, the monitor reads each `/sys/class/thermal/thermal_zone*/temp` file. It records the highest value as `sys_temp_c` and the `type` of that zone as `sys_temp_zone`. It finds the zones one time, when it starts. It skips a zone file that it cannot read. Without a readable zone, both cells are empty.
 - The sysfs reads take about 0.1 ms for seven zones. The `nvidia-smi` call takes about 30 ms. Thus the temperature reads do not change the sample period.
 - A high temperature can make the system throttle the GPU. Read `gpu_temp_peak_c` and `sys_temp_peak_c` before you call a slow run a slow model.
+- In the same sample, the monitor reads the first line of `/proc/stat`. `cpu_busy_cores` is the share of busy CPU time since the last sample, multiplied by the number of cores. Idle time and I/O wait time are not busy time. The value counts all processes of the system. So it shows the CPU use of the model server only when no other work runs. A server that keeps a core busy while it waits shows as about 1 busy core in an idle window.
 - The real sample period is longer than `monitor_interval_s`, because the `nvidia-smi` call also takes time.
 - `gpu_energy_wh` in `harness/telemetry.py` integrates the power over the real sample timestamps with the trapezoid rule. It does not use `monitor_interval_s`.
 - For a time window, `gpu_energy_wh` interpolates the power at the window start and at the window stop. Outside the sampled span, it holds the nearest power value.

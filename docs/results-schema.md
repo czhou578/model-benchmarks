@@ -110,6 +110,7 @@ GPU data (`GpuMonitor.stop` for the whole run, `_window_summary` for one window)
 | `gpu_power_avg_w`, `gpu_power_peak_w` | W | nvidia-smi `power.draw`. |
 | `gpu_temp_avg_c`, `gpu_temp_peak_c` | °C | nvidia-smi `temperature.gpu`. |
 | `sys_temp_avg_c`, `sys_temp_peak_c` | °C | Temperature of the hottest thermal zone in `/sys/class/thermal`. The monitor finds the hottest zone again in each sample. |
+| `cpu_busy_cores_avg`, `cpu_busy_cores_peak` | cores | Mean number of busy CPU cores between two samples, from `/proc/stat`. It counts all processes of the system, not only the model server. Runs before this field do not have it. |
 | `sys_temp_peak_zone` | | `type` of the hottest zone in the sample with `sys_temp_peak_c`. |
 | `energy_wh` | Wh | Power integrated over the sample timestamps (`gpu_energy_wh`). See [methodology.md](methodology.md#gpu-samples). |
 | `idle_base_power_w` | W | Window only, after an idle baseline. Mean power of the idle samples. |
@@ -384,7 +385,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 
 | File | Columns or content |
 |---|---|
-| `gpu_samples.csv` | `gpu_mem_total_mib`, `gpu_mem_used_mib`, `gpu_mem_util_pct`, `gpu_power_w`, `gpu_util_pct`, `t` (Unix time, s), then `gpu_temp_c` (°C), `sys_temp_c` (°C), `sys_temp_zone`. One row per sample. The memory columns are empty on the GB10. The temperature columns come last, so the older columns keep their positions. |
+| `gpu_samples.csv` | `gpu_mem_total_mib`, `gpu_mem_used_mib`, `gpu_mem_util_pct`, `gpu_power_w`, `gpu_util_pct`, `t` (Unix time, s), then `gpu_temp_c` (°C), `sys_temp_c` (°C), `sys_temp_zone`, `cpu_busy_cores`. One row per sample. The memory columns are empty on the GB10. The temperature columns come last, so the older columns keep their positions. |
 | `memory_samples.csv` | `elapsed_s`, `timestamp`, `mem_total_gib`, `mem_available_gib`, `mem_used_gib` (total − available), `swap_used_gib`. From `/proc/meminfo`. |
 | `memory_guard.json` | `floor_gib`, `warn_gib`, `interval_s`, `start_available_gib`, `min_available_gib`, `stopped_for_memory`, `return_code`. |
 | `vllm.log`, `vllm_spec_*.log` | stdout and stderr of the vLLM process. |
