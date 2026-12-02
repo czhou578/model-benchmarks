@@ -19,7 +19,7 @@ A run executes the benchmarks below in sequence. Each benchmark writes one file 
 | Prefix cache probes | `prefix_cache.json` | TTFT of a cold, a warm, and an edited prompt, and the cached share | s, ratio |
 | FLOP analysis | `flops_analysis.json` | Estimated FLOPs per decode token and per prefill | FLOPs |
 | Tool calling | `tool_calling.json` | Tasks passed (of 85) and composite score (0 to 6) | count, score |
-| Answer quality | `quality.json` | GSM8K problems passed (of 300), answers cut at the token cap | count |
+| Answer quality | `quality.json` | GSM8K problems passed (of 300), extraction records passed (of 100), answers cut at the token cap | count |
 | Spec comparison | `spec_comparison.json` | Decode speed with speculative decoding on and off | tokens/s, % |
 
 Deep context runs only when the model config sets `context_lengths`. Spec comparison runs only with `--compare-spec`.

@@ -195,6 +195,7 @@ def test_quality_keys_slot_count_and_short_summary(tmp_path, monkeypatch):
     seen: dict = {}
     _, run_dir, summary = _run_main(tmp_path, monkeypatch, seen=seen)
     assert seen["quality"]["concurrency"] == 8 and summary["quality"]["sets"]["gsm8k"]["passed"] == 1
+    assert seen["quality"]["extraction_mode"] == "response_format" and seen["quality"]["sets"] is None
     assert "per_item" in json.loads((run_dir / "quality.json").read_text())["sets"]["gsm8k"]
     (tmp_path / "slots").mkdir()
     cfg = {"server": {"mode": "external", "command": ["vllm", "--max-num-seqs=16"]}}

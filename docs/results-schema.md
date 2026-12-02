@@ -394,10 +394,10 @@ Top-level fields: `config`, `total_tasks`, `total_correct`, `composite_score` (0
 
 | Field | Meaning |
 |---|---|
-| `status`, `error`, `config` | `completed`, or `failed` with the error text, for example a checksum mismatch. `config`: `max_tokens` (the cap), and for GSM8K the `source` URL and its `sha256`. |
+| `status`, `error`, `config` | `completed`, or `failed` with the error text, for example a checksum mismatch. `config`: `max_tokens` (the cap), for GSM8K the `source` URL and its `sha256`, and for extraction the `seed`, the `mode`, and `prompts_sha256`. |
 | `total`, `passed`, `pass_rate`, `errors` | Items, passed items at the cap, `passed / total`, and items whose request failed. A failed request fails its item. |
 | `at_cap`, `retry_completed`, `retry_passed` | Items whose first answer has `finish_reason` `length`, retries that end before the retry cap, and the passed ones of them. |
-| `elapsed_s`, `gpu`, `per_item` | Time of the set, its GPU window (or `null`), and one record per item: `id`, `expected`, `got`, `passed`, `finish_reason`, `output_tokens`, `answer_tail` (the last 200 characters), and `error` or `retry` (the same fields for the retry). |
+| `elapsed_s`, `gpu`, `per_item` | Time of the set, its GPU window (or `null`), and one record per item: `id`, `expected` and `got` (a number as text, or the JSON object), `passed`, `finish_reason`, `output_tokens`, `answer_tail` (the last 200 characters), and `error` or `retry` (the same fields for the retry). |
 
 ## sandbox.json
 

@@ -414,8 +414,12 @@ class ModelClient:
         cache_salt: str | None = None,
         continuous_usage: bool = False,
         stop_after_answer_tokens: int | None = None,
+        extra_body: dict[str, Any] | None = None,
     ) -> GenerationResult:
         """Send a generation request, optionally isolating it from prefix cache.
+
+        With *extra_body*, the request also carries these top-level fields,
+        for example ``response_format``. Other requests stay the same.
 
         With *continuous_usage*, the request also sets
         ``stream_options.continuous_usage_stats``. vLLM then adds the
@@ -442,6 +446,7 @@ class ModelClient:
         }
         if continuous_usage or stop_after_answer_tokens is not None:
             options["stream_options"] = {"include_usage": True, "continuous_usage_stats": True}
+        options.update(extra_body or {})
 
         # vLLM ignores unknown fields such as ``extra_body``, so the salt
         # must sit at the top level of the JSON body.

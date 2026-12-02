@@ -66,7 +66,7 @@ The next table gives the default parameters in the code. A model config can chan
 | 7b | Document text with a new tag, exactly 8192, 32768 tokens | 1 | 1 warm-up, then 3 repetitions of cold, warm, and edit per length | new for each repetition, shared by its three requests | none |
 | 8 | No timed requests. Estimates at 512, 2048, 8192, 32768 tokens | – | – | – | – |
 | 9 | The task prompts of `datasets/tool_calling_tasks.yaml` (85 tasks) | 4096 | 1 per task | new for each request | 0.5 s between tasks |
-| 9b | The first 300 GSM8K test problems | 2048, one retry at 8192 after a cut answer | 1 per problem, `quality_concurrency` at the same time | none | none |
+| 9b | The first 300 GSM8K test problems, 100 extraction records | 2048 (GSM8K), 512 (extraction), one retry at 8192 after a cut answer | 1 per item, `quality_concurrency` at the same time | none | none |
 | 10 | As decode (4) | As decode (4) | 1 per length, for each of two servers | new for each request | none |
 
 - The Qwen3.8-27B config sets 16 requests per concurrency level, six reasoning prompts, and `context_lengths` of 32768 and 65536.
