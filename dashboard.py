@@ -272,6 +272,27 @@ def tool_calling_info(summary: dict[str, Any], run_dir: Path) -> dict[str, Any] 
     return info
 
 
+def prefix_cache_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one row per prompt length of the prefix cache probes, from the summary medians."""
+    result = summary.get("prefix_cache")
+    if not isinstance(result, dict):
+        return []
+    return [
+        {
+            "x": length,
+            "status": v.get("status"),
+            "cold_ms": ms(v.get("cold_ttft")),
+            "warm_ms": ms(v.get("warm_ttft")),
+            "edit_ms": ms(v.get("edit_ttft")),
+            "warm_speedup": v.get("warm_speedup"),
+            "edit_speedup": v.get("edit_speedup"),
+            "warm_cached_share": v.get("warm_cached_share"),
+            "edit_cached_share": v.get("edit_cached_share"),
+        }
+        for length, v in by_int_key(result.get("per_length"))
+    ]
+
+
 def sandbox_info(summary: dict[str, Any], run_dir: Path) -> dict[str, Any] | None:
     """The agent results of the sandbox step: the rates of each task set, the stops, the times and the cache."""
     entry = summary.get("sandbox")
@@ -415,6 +436,7 @@ def collect_run(run_dir: Path) -> dict[str, Any] | None:
             ),
         },
         "memory": memory_info(run_dir),
+        "prefix_cache": prefix_cache_rows(summary),
         # Optional task-level results, written by hand or by a test script.
         "task_eval": load_json(run_dir / "task_eval.json"),
     }

@@ -134,3 +134,43 @@
       };
     },
   });
+  CHARTS.push({
+    order: 42,
+    id: "prefix_cache", title: "Prefix cache speed-up",
+    sub: "Cold TTFT divided by the TTFT of the same prompt again (warm), and of the prompt with one sentence changed near its end (edit). 1× is no gain from the cache.",
+    when: function (runs) { return runs.some(function (r) { return (r.prefix_cache || []).some(function (p) { return isNum(p.warm_speedup); }); }); },
+    draw: function (plot, runs, width) {
+      var rs = runs.filter(function (r) { return (r.prefix_cache || []).some(function (p) { return isNum(p.warm_speedup); }); });
+      var xs = xUnion(rs, "prefix_cache");
+      var times = function (v) { return isNum(v) ? fmt(v, 1) + "×" : "–"; };
+      var kinds = [{ key: "warm", label: "warm" }, { key: "edit", label: "edit" }];
+      var groups = [];
+      xs.forEach(function (x) {
+        kinds.forEach(function (k) {
+          groups.push({
+            label: fmtTokens(x) + " " + k.label,
+            bars: rs.map(function (r) {
+              var q = function (field) { return at(r.prefix_cache, x, field); };
+              return { color: r.color, name: r.label, value: q(k.key + "_speedup"), extra: [
+                { value: fmtMs(q("cold_ms")), label: "cold TTFT" },
+                { value: fmtMs(q(k.key + "_ms")), label: k.label + " TTFT" },
+                { value: fmtPct(q(k.key + "_cached_share")), label: "share of the prompt from the cache" },
+              ] };
+            }),
+          });
+        });
+      });
+      var ok = gcol(plot, { width: width, aria: "Prefix cache speed-up", yFmt: times, yTick: function (v) { return fmtTick(v) + "×"; }, groups: groups });
+      var cols = ["Run"];
+      xs.forEach(function (x) { ["cold", "warm", "edit"].forEach(function (k) { cols.push(fmtTokens(x) + " " + k); }); });
+      return {
+        ok: ok, legendKind: "rect", runs: rs, cols: cols.concat(["Status"]),
+        rows: rs.map(function (r) {
+          var cells = [];
+          xs.forEach(function (x) { ["cold", "warm", "edit"].forEach(function (k) { cells.push(fmtMs(at(r.prefix_cache, x, k + "_ms"))); }); });
+          var status = xs.map(function (x) { return at(r.prefix_cache, x, "status"); }).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+          return { run: r, cells: cells.concat([status.join(", ") || "–"]) };
+        }),
+      };
+    },
+  });
