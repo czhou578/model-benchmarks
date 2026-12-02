@@ -17,6 +17,7 @@ import benchmarks.decode
 import benchmarks.decode_classes
 import benchmarks.latency
 import benchmarks.prefill
+import benchmarks.prefix_cache
 import benchmarks.reasoning
 import benchmarks.tool_calling
 import benchmarks.ttft_breakdown
@@ -25,7 +26,7 @@ from harness.provenance import SCHEMA_VERSION
 
 ALL_STEPS = [
     "latency", "deep_context", "ttft_breakdown", "decode", "decode_classes", "reasoning",
-    "concurrency", "prefill_scaling", "flops_analysis", "tool_calling",
+    "concurrency", "prefill_scaling", "prefix_cache", "flops_analysis", "tool_calling",
 ]
 
 
@@ -94,6 +95,8 @@ def _run_main(tmp_path, monkeypatch, *flags, tool_calling_error=None, extra_cfg=
     _patch(monkeypatch, benchmarks.reasoning, "run_reasoning_benchmark", fake("reasoning", {}))
     _patch(monkeypatch, benchmarks.concurrency, "run_concurrency_test", fake("concurrency", {}))
     _patch(monkeypatch, benchmarks.prefill, "run_prefill_scaling", fake("prefill_scaling", {"per_length": {}}))
+    _patch(monkeypatch, benchmarks.prefix_cache, "run_prefix_cache",
+           fake("prefix_cache", {"status": "completed", "per_length": {}}))
     _patch(monkeypatch, benchmarks.architecture_flops, "run_flops_analysis",
            fake("flops_analysis", {"estimate_status": "unsupported"}))
     _patch(monkeypatch, benchmarks.tool_calling, "run_tool_calling_benchmark", fake_tool_calling)
@@ -128,7 +131,7 @@ def test_main_runs_all_steps_in_order(tmp_path, monkeypatch):
 
 def test_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):
     flags = ["--skip-latency", "--skip-ttft", "--skip-decode", "--skip-decode-classes", "--skip-reasoning",
-             "--skip-concurrency", "--skip-prefill"]
+             "--skip-concurrency", "--skip-prefill", "--skip-prefix-cache"]
     calls, run_dir, summary = _run_main(tmp_path, monkeypatch, *flags)
     assert calls == ["deep_context", "flops_analysis", "tool_calling"]
     assert "latency" not in summary and "decode" not in summary and "decode_classes" not in summary

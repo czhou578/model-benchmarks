@@ -18,6 +18,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | `reasoning.json` | `run_reasoning_benchmark` | without `--skip-reasoning` |
 | `concurrency.json` | `run_concurrency_test` | without `--skip-concurrency` |
 | `prefill_scaling.json` | `run_prefill_scaling` | without `--skip-prefill` |
+| `prefix_cache.json` | `run_prefix_cache` | without `--skip-prefix-cache` |
 | `flops_analysis.json` | `run_flops_analysis` | always |
 | `tool_calling.json` | `run_tool_calling_benchmark` | when the benchmark ends without an error |
 | `spec_enabled.json`, `spec_disabled.json`, `spec_comparison.json` | `step_spec_comparison`, `compare_spec_decode_results` | with `--compare-spec` |
@@ -71,6 +72,7 @@ Read these points before you compare numbers.
 | `latency`, `deep_context`, `ttft_breakdown`, `decode`, `reasoning`, `concurrency`, `spec_comparison` | | Full copy of the file with the same name. |
 | `decode_classes` | | `decode_classes.json` without the `per_request` list of each class. |
 | `prefill_scaling` | | `status` and `n_success` for each length. |
+| `prefix_cache` | | `status`, and for each length `status`, `n_success`, `cold_cache_hits`, and the median of each `aggregated` entry. |
 | `flops_analysis` | | `status` (from `estimate_status`) and `model` (from `architecture.model`). |
 | `tool_calling` | | `status` (`completed` or `failed`). When `completed`: `composite_score`, `composite_components`, `total_tasks`, `total_correct`, `categories` (names only), `failure_modes`, and `repeats` when `tool_calling_repeats` is above 1. When `failed`: `error` (exception type and message) only. Runs before this field have no `status`. |
 | `gpu` | | GPU data of the whole run. See the next table. |
@@ -296,6 +298,25 @@ Each request uses `max_tokens` from `reasoning_max_tokens` (default 4096). Old r
 | `aggregated.ttft` | s | `avg_s`, `median_s`, `p95_s`, `min_s`, `max_s` of client TTFT. |
 | `aggregated.effective_prefill_tps`, `aggregated.engine_prefill_tps` | tokens/s | The same five statistics. The keys end in `_s`, but the values are rates. |
 | `aggregated.gpu` | | GPU window data with the idle and energy fields. |
+
+## prefix_cache.json
+
+`run_prefix_cache` in `benchmarks/prefix_cache.py` writes this file. [methodology.md](methodology.md#prefix-cache-probes) describes the method.
+
+- `config`: `benchmark_version`, `definition`, `target_lengths`, `repetitions`, `edit_position`, `edit_method`, `max_tokens` (1), `temperature`, `cache_isolation_method`, `cache_preflight_supported`, `prefix_caching`, `block_size`, `server_requirement`, `start_time`, `end_time`.
+- `config.prefix_caching` and `config.block_size` come from `/metrics`. Without `/metrics`, `prefix_caching` is the flag of the managed server command, or `null`.
+- `status` is `completed`, or `prefix_cache_off`. With `prefix_cache_off`, `per_length` is empty.
+
+| `per_length.<length>` field | Unit | Meaning |
+|---|---|---|
+| `status` | | `success`, `no_cache_hit` (no warm request had a cached token), `cold_cache_hit`, `oom`, `server_unavailable`, `request_error`, or `skipped_after_oom`. |
+| `requested_tokens`, `n_repetitions`, `n_success`, `errors` | tokens, count | Length, repetitions, repetitions without an error, and the text of each error. |
+| `cold_cache_hits` | count | Cold requests with `cached_tokens` above 0. |
+| `per_request[].first_changed_token`, `edit_token_delta` | tokens | The first token that the edit changes, and the token count change. `first_changed_token` is `null` without a `/tokenize` token list. |
+| `per_request[].cold`, `warm`, `edit` | s, tokens | `ttft_s` (client), `server_ttft_s`, `prompt_tokens`, `cached_tokens`, and `cached_share` (`cached_tokens / prompt_tokens`). |
+| `per_request[].warm.expected_cached_share`, `edit.expected_cached_share` | | The share of the prompt in full blocks before the first changed token. vLLM computes the last token again. Without `block_size`, the value is an upper bound. |
+| `aggregated` | s, ratio | `stat_summary` of `<phase>_ttft` (`_s`), `warm_speedup` and `edit_speedup` (cold TTFT / TTFT, `_x`), and the cached and expected shares (`_share`). |
+| `gpu` | | GPU window data of the length. |
 
 ## flops_analysis.json
 

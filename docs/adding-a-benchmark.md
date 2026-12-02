@@ -16,6 +16,7 @@ The runner runs the benchmarks in the order of this table. The function `run_ben
 | Reasoning | `run_reasoning_benchmark` in `benchmarks/reasoning.py` | `reasoning.json` | `reasoning`, full copy | `--skip-reasoning` |
 | Concurrency | `benchmarks/concurrency.py` | `concurrency.json` | `concurrency`, full copy | `--skip-concurrency` |
 | Prefill scaling | `benchmarks/prefill.py` | `prefill_scaling.json` | `prefill_scaling`, status and `n_success` per length | `--skip-prefill` |
+| Prefix cache probes | `run_prefix_cache` in `benchmarks/prefix_cache.py` | `prefix_cache.json` | `prefix_cache`, status and medians per length | `--skip-prefix-cache` |
 | FLOP analysis | `run_flops_analysis` in `benchmarks/architecture_flops/analysis.py` | `flops_analysis.json` | `flops_analysis`, status and model label | `--skip-flops` |
 | Tool calling | `run_tool_calling_benchmark` in `benchmarks/tool_calling/runner.py` | `tool_calling.json` | `tool_calling`, scores only | `--skip-tool-calling` |
 | Speculative decoding comparison | `compare_spec_decode_results` and `compare_spec_class_results` in `benchmarks/decode.py` | `spec_enabled.json`, `spec_disabled.json`, `spec_enabled_classes.json`, `spec_disabled_classes.json`, `spec_comparison.json` | `spec_comparison`, full copy | runs only with `--compare-spec`; `--skip-decode-classes` removes the class part |

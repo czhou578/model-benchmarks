@@ -48,6 +48,8 @@ from benchmarks.decode_classes import run_decode_classes
 from benchmarks.decode_classes import summary_entry as decode_classes_summary
 from benchmarks.latency import run_deep_context, run_latency_sweep
 from benchmarks.prefill import run_prefill_scaling
+from benchmarks.prefix_cache import run_prefix_cache
+from benchmarks.prefix_cache import summary_entry as prefix_cache_summary
 from benchmarks.reasoning import run_reasoning_benchmark
 from benchmarks.sandbox import run_sandbox
 from benchmarks.sandbox import summary_entry as sandbox_summary
@@ -289,6 +291,19 @@ def step_prefill(run: Run) -> None:
     })
 
 
+def step_prefix_cache(run: Run) -> None:
+    assert run.client is not None
+    lengths = run.cfg.get("prefix_cache_lengths", [8192, 32768])
+    repetitions = int(run.cfg.get("prefix_cache_repetitions", 3))
+    edit_position = float(run.cfg.get("prefix_cache_edit_position", 0.875))
+    print(f"[core_runner] prefix cache probes over {lengths} ({repetitions} reps, edit at {edit_position})")
+    result = run_prefix_cache(
+        run.client, lengths, repetitions=repetitions, edit_position=edit_position, gpu_monitor=run.monitor,
+        prefix_caching=prefix_caching_flag(run.server.command) if run.server else None,
+    )
+    run.record("prefix_cache", result, summary_entry=prefix_cache_summary(result))
+
+
 def step_flops(run: Run) -> None:
     print("[core_runner] running FLOP analysis")
     flop_lengths = run.cfg.get("flop_analysis_lengths", [512, 2048, 8192, 32768])
@@ -483,6 +498,8 @@ def run_benchmarks(run: Run) -> None:
         step_concurrency(run)
     if not args.skip_prefill:
         step_prefill(run)
+    if not args.skip_prefix_cache:
+        step_prefix_cache(run)
     if not args.skip_flops:
         step_flops(run)
     if not args.skip_tool_calling:
@@ -503,6 +520,7 @@ def main():
     parser.add_argument("--skip-reasoning", action="store_true", help="Skip the reasoning benchmark")
     parser.add_argument("--skip-concurrency", action="store_true", help="Skip the concurrency benchmark")
     parser.add_argument("--skip-prefill", action="store_true", help="Skip the prefill scaling benchmark")
+    parser.add_argument("--skip-prefix-cache", action="store_true", help="Skip the prefix cache probes")
     parser.add_argument("--skip-ttft", action="store_true", help="Skip the TTFT breakdown")
     parser.add_argument("--skip-deep-context", action="store_true", help="Skip the deep context benchmark")
     parser.add_argument("--skip-flops", action="store_true", help="Skip the FLOP analysis")
