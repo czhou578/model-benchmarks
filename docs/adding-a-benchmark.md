@@ -15,6 +15,7 @@ The runner runs the benchmarks in the order of this table. The function `run_ben
 | Decode per prompt class | `run_decode_classes` in `benchmarks/decode_classes.py` | `decode_classes.json` | `decode_classes`, without the `per_request` lists | `--skip-decode-classes` |
 | Reasoning | `run_reasoning_benchmark` in `benchmarks/reasoning.py` | `reasoning.json` | `reasoning`, full copy | `--skip-reasoning` |
 | Concurrency | `benchmarks/concurrency.py` | `concurrency.json` | `concurrency`, full copy | `--skip-concurrency` |
+| Mixed load | `run_mixed_load` in `benchmarks/mixed_load.py` | `mixed_load.json` | `mixed_load`, without the `requests` lists | `--skip-mixed-load` |
 | Prefill scaling | `benchmarks/prefill.py` | `prefill_scaling.json` | `prefill_scaling`, status and `n_success` per length | `--skip-prefill` |
 | Prefix cache probes | `run_prefix_cache` in `benchmarks/prefix_cache.py` | `prefix_cache.json` | `prefix_cache`, status and medians per length | `--skip-prefix-cache` |
 | FLOP analysis | `run_flops_analysis` in `benchmarks/architecture_flops/analysis.py` | `flops_analysis.json` | `flops_analysis`, status and model label | `--skip-flops` |

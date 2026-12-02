@@ -105,6 +105,9 @@ The runner does not validate keys. It ignores an unknown key, so a misspelled ke
 | `concurrency_requests_per_level` | int | 5 | no | Total requests at each level. The runner warns when this is below the largest level. | concurrency |
 | `concurrency_max_tokens` | int | 256 | no | `max_tokens` of each request. | concurrency |
 | `concurrency_temperature` | float | 0.0 | no | Sampling temperature. | concurrency |
+| `mixed_load_lengths` | list of int, tokens | `[8192, 32768]` | no | Exact lengths of the long prompts. | mixed load |
+| `mixed_load_arrivals` | list of int | `[1, 4]` | no | Long prompts that arrive together. | mixed load |
+| `mixed_load_max_decode_tokens` | int, tokens | 4096 | no | Upper limit of `max_tokens` of the decode stream. The benchmark also uses it when it has no baseline rate. | mixed load |
 | `prefill_target_lengths` | list of int, tokens | `[512, 2048, 8192]` | no | Exact prompt lengths. | prefill scaling |
 | `prefill_repetitions` | int | 5 | no | Measured requests per length, after one warm-up request. | prefill scaling |
 | `prefix_cache_lengths` | list of int, tokens | `[8192, 32768]` | no | Exact prompt lengths of the probes. | prefix cache probes |

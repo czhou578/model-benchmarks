@@ -7,7 +7,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | File | Written by | When |
 |---|---|---|
 | `model_config.yml` | `main`, a copy of the `--model` file | always |
-| `environment.json` | `collect_environment` | always |
+| `environment.json` | `collect_environment`, `server_setup` | always |
 | `resolved_server.json` | `VllmServer.save_metadata` | managed mode |
 | `vllm.log` | `VllmServer.start`, stdout and stderr of vLLM | managed mode |
 | `latency.json` | `run_latency_sweep` | without `--skip-latency` |
@@ -17,6 +17,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | `decode_classes.json` | `run_decode_classes` | without `--skip-decode-classes` |
 | `reasoning.json` | `run_reasoning_benchmark` | without `--skip-reasoning` |
 | `concurrency.json` | `run_concurrency_test` | without `--skip-concurrency` |
+| `mixed_load.json` | `run_mixed_load` | without `--skip-mixed-load` |
 | `prefill_scaling.json` | `run_prefill_scaling` | without `--skip-prefill` |
 | `prefix_cache.json` | `run_prefix_cache` | without `--skip-prefix-cache` |
 | `flops_analysis.json` | `run_flops_analysis` | always |
@@ -70,9 +71,11 @@ Read these points before you compare numbers.
 | `harness` | | Provenance of the harness (`harness_provenance` in `harness/provenance.py`). See the next table. Runs before E3 do not have it. |
 | `run_label` | | `run_label` from the model config, as text. It tells the purpose of the run. Present only when the config sets it. |
 | `error` | | Exception type and message. Present only when `status` is `failed`. |
+| `memory` | KiB | Host memory from `/proc/meminfo` (`memory_point` in `harness/run_setup.py`). `start` is before the server starts. `end` is after the last step, before the server stops. Each point holds `mem_available_kib`, `swap_total_kib`, and `swap_used_kib` (`SwapTotal` − `SwapFree`). A point is `null` without `/proc/meminfo`. `swap_used_delta_kib` is the end minus the start. |
 | `latency`, `deep_context`, `ttft_breakdown`, `decode`, `reasoning`, `concurrency`, `spec_comparison` | | Full copy of the file with the same name. |
 | `decode_classes` | | `decode_classes.json` without the `per_request` list of each class. |
 | `prefill_scaling` | | `status` and `n_success` for each length. |
+| `mixed_load` | | `mixed_load.json` without the `requests` list of each entry. |
 | `prefix_cache` | | `status`, and for each length `status`, `n_success`, `cold_cache_hits`, and the median of each `aggregated` entry. |
 | `flops_analysis` | | `status` (from `estimate_status`) and `model` (from `architecture.model`). |
 | `tool_calling` | | `status` (`completed` or `failed`). When `completed`: `composite_score`, `composite_components`, `total_tasks`, `total_correct`, `categories` (names only), `failure_modes`, and `repeats` when `tool_calling_repeats` is above 1. When `failed`: `error` (exception type and message) only. Runs before this field have no `status`. |
@@ -131,7 +134,28 @@ GPU data (`GpuMonitor.stop` for the whole run, `_window_summary` for one window)
 | `torch_version`, `vllm_version` | `__version__` in the Python that runs core_runner.py. A managed server can use another Python. |
 | `vllm_server_version` | The `version` from `GET <base_url>/version` of the server, after readiness. It is the version that served the requests. `null` when the request fails, or when the run stops before readiness. |
 
-The runner writes the file before it starts the server. It writes the file again after readiness, with `vllm_server_version`. The file records no model revision and no weight checksum.
+| `model` | The model that the server loaded (`server_setup` in `harness/run_setup.py`). See the next table. |
+| `server_limits` | The limits of the server. See the next table. |
+
+The runner writes the file before it starts the server. Then `vllm_server_version`, `model`, and `server_limits` are `null`. The runner writes the file again after readiness, with these fields.
+
+`model`. The runner reads the entry of `GET /v1/models` whose `id` is the endpoint model name, else the first entry. It looks for the model in its own Hugging Face cache (`HF_HUB_CACHE`, else `HF_HOME/hub`, else `~/.cache/huggingface/hub`). A container path of a snapshot gives the same snapshot in that cache.
+
+| Field | Meaning |
+|---|---|
+| `id`, `root` | `id` and `root` of the entry. For a snapshot path, `root` is the repo id. For another local path, `root` is only the folder name, so the file holds no home directory path. |
+| `source` | `hf_cache` when the runner finds the snapshot in its cache, `local_path` for another absolute path, else `null`. |
+| `revision` | The snapshot commit: from the snapshot path, or from `refs/main` (`refs/<--revision>`) for a repo id. `null` for a local path or a model that is not in the cache. |
+| `fingerprint` | SHA-256 of a list of `config.json` and the weight files (`.safetensors`, `.bin`, `.gguf`, `.pt`, `.pth`). A symlink gives its blob name, which is a content hash. A plain `config.json` gives the hash of its content, a plain weight file its size. The runner reads no weight data. `null` when the runner cannot see the folder. |
+
+`server_limits` holds the value of each limit and `source`, a map from each field to `/v1/models`, `/metrics`, `command`, or `null`. A server value comes before a flag of `server.command`. In external mode, the flag fields are `null`.
+
+| Field | Server source | Flag |
+|---|---|---|
+| `max_model_len` | `max_model_len` in `/v1/models` | `--max-model-len` |
+| `kv_cache_memory_bytes`, `kv_cache_dtype`, `gpu_memory_utilization` | Labels `kv_cache_memory_bytes`, `cache_dtype`, `gpu_memory_utilization` of `vllm:cache_config_info` in `/metrics` | `--kv-cache-memory-bytes` (as text, for example `16G`), `--kv-cache-dtype`, `--gpu-memory-utilization` |
+| `kv_cache_tokens` | Label `kv_cache_size_tokens` of `vllm:cache_config_info` | – |
+| `max_num_seqs`, `dtype`, `quantization` | – | `--max-num-seqs`, `--dtype`, `--quantization` |
 
 ## resolved_server.json
 
@@ -283,6 +307,23 @@ Each request uses `max_tokens` from `reasoning_max_tokens` (default 4096). Old r
 | `ttft`, `total_time_s` | s | `avg_s`, `median_s`, `p95_s`, `min_s`, `max_s` of client TTFT and of request time. |
 | `individual_requests[]` | | `index`, `prompt_index`, `success`, `prompt_tokens` (server count), `output_tokens`, `ttft_s`, `total_time_s`, `error`. A failed request has `null` counts and times. |
 
+## mixed_load.json
+
+`run_mixed_load` in `benchmarks/mixed_load.py` writes this file. [methodology.md](methodology.md#mixed-load) describes the method.
+
+- `config`: `benchmark_version`, `definition`, `lengths`, `arrivals`, `max_decode_tokens`, `baseline_decode_tokens`, `lead_s`, `after_s`, `window_margin`, `temperature`, `cache_isolation_method`, `start_time`, `end_time`.
+- `baseline_decode`: `ttft_s`, `output_tokens`, `tok_per_sec`, and `max_gap_s` of the decode stream alone, and `error`.
+- `per_length.<length>`: `status` (`success`, `oom`, `server_unavailable`, `request_error`, or `skipped_after_oom`), `requested_tokens`, `gpu`, and `per_arrivals.<count>`:
+
+| `per_arrivals.<count>` field | Unit | Meaning |
+|---|---|---|
+| `status` | | `ok`, `prefill_failed` (a long request failed), `decode_failed`, `stream_not_started`, `stream_ended_early`, `oom`, or `server_unavailable`. Only `ok` gives a valid decode rate during the window. |
+| `baseline_ttft`, `mixed_ttft`, `ttft_ratio_median`, `ttft_ratio_max` | s, ratio | `stat_summary` of the client TTFT of the long requests, alone and beside the decode stream, and the ratio mixed / baseline. |
+| `decode_max_tokens`, `decode_rate_ratio` | tokens, ratio | `max_tokens` of the decode stream, and `decode.during.tok_per_sec` / `baseline_decode.tok_per_sec`. |
+| `decode.before`, `decode.during`, `decode.after`, `decode.window_s`, `decode.max_gap_during_s` | tokens, s, tokens/s | `tokens`, `duration_s`, and `tok_per_sec` of each part of the stream. The length of the prefill window, and the longest gap between two decode events that overlaps it. |
+| `decode` other fields | | `output_tokens`, `finish_reason`, `rate_method` (`token_delta` or `event_count`), `started_before_window`, `covers_window`, `error`. |
+| `requests[]` | | `phase` (`baseline` or `mixed`), `ttft_s`, `prompt_tokens`, `cached_tokens`, `error`. |
+
 ## prefill_scaling.json
 
 `config`: `benchmark_version`, `definition`, `target_lengths`, `cache_isolation_method`, `cache_preflight_supported`, `repetitions`, `max_tokens` (1), `max_output_tokens` (1), `temperature`, `prompt_workload`, `server_cache_settings`, `start_time`, `end_time`.
@@ -408,6 +449,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 Old run dirs differ from this page. [comparability.md](comparability.md) names the eras E0 to E5 and tells which metrics you can compare.
 
 - Runs before the temperature change have no `gpu_temp_*` and `sys_temp_*` fields, and no temperature columns in `gpu_samples.csv`.
+- Runs before December 2026 have no `memory` block in `summary.json`, and no `model` and `server_limits` in `environment.json`.
 
 E0 runs (July 2026):
 
