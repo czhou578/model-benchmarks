@@ -1,0 +1,79 @@
+# Inkling 2 Mini with the prefix cache on, for the prefix cache probes only.
+#
+# The speed config models/inkling2_mini_26b_a3b_thinkingmachines_nvfp4.yml keeps the prefix cache off, so that its runs
+# compare with the older runs. The prefix cache step then writes
+# `status: prefix_cache_off`. This config is the same server with two changes:
+#   - --enable-prefix-caching in place of --no-enable-prefix-caching
+#   - --enable-prompt-tokens-details, so that vLLM reports `cached_tokens`
+# tests/test_model_configs.py checks that the two server commands agree in
+# all other arguments. Change the server in models/inkling2_mini_26b_a3b_thinkingmachines_nvfp4.yml first.
+#
+# Run only the prefix cache step, through memory_guard.py:
+#   python memory_guard.py --min-start-gib 60 -- python -u core_runner.py \
+#     --model models/prefix_cache/inkling2_mini_26b_a3b_thinkingmachines_nvfp4.yml --only-prefix-cache
+name: inkling2-mini-26b-a3b-thinkingmachines-nvfp4-prefix-cache
+run_label: prefix cache probes, prefix cache on
+server:
+  mode: managed
+  command:
+    - sh
+    - -c
+    - >-
+      exec docker run --rm --name inkling-bench --gpus all --ipc=host --network host
+      -e HF_HUB_OFFLINE=1
+      -v "$HOME/.cache/huggingface:/root/.cache/huggingface"
+      -v "$HOME/.cache/inkling-docker/vllm:/root/.cache/vllm"
+      -v "$HOME/.cache/inkling-docker/triton:/root/.triton"
+      vllm/vllm-openai@sha256:c2dc759f5984f69c1e2418c6af7c26eb756f5ed2a8934c768ae1253645d1449e
+      "$@"
+    # $0 of the shell. The image entrypoint is `vllm serve`, and the arguments
+    # after this item go to it.
+    - sh
+    - thinkingmachines/Inkling-2-Mini
+    - --host
+    - "127.0.0.1"
+    - --port
+    - "8000"
+    - --tensor-parallel-size
+    - "1"
+    - --gpu-memory-utilization
+    - "0.70"
+    - --kv-cache-memory-bytes
+    - 20G
+    - --max-model-len
+    - "262144"
+    - --max-num-seqs
+    - "16"
+    - --max-num-batched-tokens
+    - "8192"
+    - --moe-backend
+    - humming
+    - --kv-cache-dtype
+    - fp8_e4m3
+    - --limit-mm-per-prompt
+    - '{"image": 0}'
+    - --enable-prefix-caching
+    - --enable-prompt-tokens-details
+    - --compilation-config
+    - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,8,16],"prefill_cudagraph_capture_token_sizes":[]}'
+    - --reasoning-parser
+    - inkling
+    - --tool-call-parser
+    - inkling
+    - --enable-auto-tool-choice
+    - --enable-per-request-metrics
+    - --generation-config
+    - vllm
+  startup_timeout_s: 900
+  # vLLM in the container needs time to stop. After this wait the harness
+  # kills only the docker client, and the container can stay.
+  shutdown_timeout_s: 120
+
+endpoint:
+  base_url: "http://127.0.0.1:8000"
+  model_name: "thinkingmachines/Inkling-2-Mini"
+  chat: true
+ready_timeout_s: 900
+monitor_interval_s: 1.0
+prefix_cache_lengths: [8192, 32768]
+prefix_cache_repetitions: 3

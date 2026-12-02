@@ -521,6 +521,9 @@ def run_benchmarks(run: Run) -> None:
     if args.only_sandbox:
         step_sandbox(run)
         return
+    if args.only_prefix_cache:
+        step_prefix_cache(run)
+        return
     if not args.skip_latency:
         step_latency(run)
     if not args.skip_deep_context and cfg.get("context_lengths"):
@@ -575,6 +578,8 @@ def main():
     parser.add_argument("--sandbox", action="store_true",
                         help="Run the sandbox step (agent-eval) after the other steps")
     parser.add_argument("--only-sandbox", action="store_true", help="Run only the sandbox step")
+    parser.add_argument("--only-prefix-cache", action="store_true",
+                        help="Run only the prefix cache step, for a config in models/prefix_cache/")
     parser.add_argument("--sandbox-allow-no-prefix-cache", action="store_true",
                         help="Run the sandbox step although the server has prefix caching off")
     parser.add_argument(
