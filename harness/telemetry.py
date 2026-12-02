@@ -97,6 +97,23 @@ def _temp_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _idle_summary(idle_samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the state of the idle baseline: its length, the power, the temperatures, and the busy CPU cores.
+
+    The server is loaded and has no request in the baseline. So ``cpu_busy_cores_avg``
+    shows a server that keeps CPU cores busy while it waits.
+    """
+    powers = [s["gpu_power_w"] for s in idle_samples if s.get("gpu_power_w") is not None]
+    times = [s["t"] for s in idle_samples if s.get("t") is not None]
+    return {
+        "num_samples": len(idle_samples),
+        "duration_s": round(times[-1] - times[0], 2) if times else None,
+        "gpu_power_avg_w": round(statistics.mean(powers), 2) if powers else None,
+        **_temp_summary(idle_samples),
+        **_cpu_summary(idle_samples),
+    }
+
+
 def _power_at(points: list[tuple[float, float]], t: float) -> float:
     """Return the power at time ``t`` by linear interpolation.
 
@@ -385,5 +402,7 @@ class GpuMonitor:
             summary["energy_wh"] = round(energy_wh, 4)
         summary.update(_temp_summary(self.samples))
         summary.update(_cpu_summary(self.samples))
+        if self._idle_samples:
+            summary["idle"] = _idle_summary(self._idle_samples)
         return summary
 

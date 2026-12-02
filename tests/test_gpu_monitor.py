@@ -162,3 +162,20 @@ def test_the_summaries_and_the_csv_hold_the_busy_cpu_cores(tmp_path: Path) -> No
         assert next(csv.reader(f)) == ["gpu_power_w", "t", "cpu_busy_cores"]
     assert telemetry._cpu_summary([{"t": 1.0}]) == {"cpu_busy_cores_avg": None, "cpu_busy_cores_peak": None}
 
+
+def test_the_summary_holds_the_idle_baseline(tmp_path: Path) -> None:
+    monitor = GpuMonitor(tmp_path, thermal_dir=tmp_path / "missing", stat_file=tmp_path / "missing")
+    monitor.samples = [{"t": 1.0, "gpu_power_w": 30.0}]
+    assert "idle" not in monitor.stop()  # no idle baseline: no block
+
+    monitor.samples = [{"t": 50.0, "gpu_power_w": 30.0, "gpu_temp_c": 70.0, "cpu_busy_cores": 9.0}]
+    monitor._idle_samples = [
+        {"t": 10.0, "gpu_power_w": 10.0, "gpu_temp_c": 50.0, "sys_temp_c": 55.0, "sys_temp_zone": "acpitz", "cpu_busy_cores": 1.0},
+        {"t": 40.0, "gpu_power_w": 12.0, "gpu_temp_c": 48.0, "sys_temp_c": 51.0, "sys_temp_zone": "acpitz", "cpu_busy_cores": 1.2},
+    ]
+    idle = monitor.stop()["idle"]
+    # The idle block uses the idle samples only, not the run samples.
+    assert (idle["num_samples"], idle["duration_s"], idle["gpu_power_avg_w"]) == (2, 30.0, 11.0)
+    assert (idle["gpu_temp_avg_c"], idle["sys_temp_avg_c"], idle["sys_temp_peak_c"]) == (49.0, 53.0, 55.0)
+    assert (idle["cpu_busy_cores_avg"], idle["cpu_busy_cores_peak"]) == (1.1, 1.2)
+
