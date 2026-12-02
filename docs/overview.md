@@ -54,7 +54,7 @@ The next table gives the default parameters in the code. A model config can chan
 | # | Prompt | `max_tokens` | Requests | Cache salt | Pauses |
 |---|---|---|---|---|---|
 | 1 | Creative text, 32, 128, 512, 2048, 8192, 16384 tokens | 8 | 10 per length | new for each request | none |
-| 2 | Creative text, the `context_lengths` values (no default) | 64 (`deep_context_output_tokens`) | 5 per length | new for each request | none |
+| 2 | Creative text, the `context_lengths` values (no default) | 256 (`deep_context_output_tokens`) | 5 per length | new for each request | none |
 | 3 | Document text, exactly 128, 512, 2048, 8192, 32768 tokens | 1 | 10 per length | new for each request | 0.5 s between requests |
 | 4 | Creative text, 128 tokens | 512, 1024, 2048 | 1 per `max_tokens` value | new for each request | none |
 | 4b | Three short prompts for each of five classes | 256 answer tokens, after at most 4096 reasoning tokens | 1 per prompt | new for each request | none |

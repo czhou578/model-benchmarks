@@ -147,7 +147,8 @@ def test_latency_and_deep_context_use_fresh_salts():
     salts: list[str | None] = []
 
     class _Client:
-        def generate(self, prompt, max_tokens=256, temperature=0.0, cache_salt=None):
+        def generate(self, prompt, max_tokens=256, temperature=0.0, cache_salt=None,
+                     continuous_usage=False):
             salts.append(cache_salt)
             return GenerationResult(
                 prompt_tokens=10, ttft_s=0.1, total_time_s=0.2,

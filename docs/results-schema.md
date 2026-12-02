@@ -154,6 +154,12 @@ Each file maps the requested length, as a string, to one entry.
 | `ttft_p99_s` | s | Latency only. |
 | `prefill_tps_avg` | tokens/s | Mean of `prompt_tokens / client TTFT`. |
 | `status` | | Deep context only. `success`, `oom`, or `request_error`. The code sets `oom` on a connection error, or on an HTTP error whose text contains `memory` or `oom`. It sets `request_error` on any other error. After an error, the benchmark stops the requests for that length and goes on to the next length. The statistics use only the requests before the error. |
+| `max_tokens` | tokens | Deep context only. `max_tokens` of each request. Old runs have no field. They used 64 unless the config set `deep_context_output_tokens`. |
+| `decode_n` | count | Deep context only. Requests with a decode rate: the request reached `max_tokens`, had two or more text events, and had per-chunk usage. Old runs have no decode fields. |
+| `decode_stopped_early` | count | Deep context only. Requests that stopped before `max_tokens`. They have no decode rate. |
+| `decode_avg_tok_s`, `decode_median_tok_s`, `decode_p95_tok_s`, `decode_min_tok_s`, `decode_max_tok_s` | tokens/s | Deep context only. `stat_summary` of the decode rate of each request: the tokens after the first text event / the time after the first text event. The tokens include reasoning tokens. See [methodology.md](methodology.md#decode-rate-at-depth). |
+| `event_gap_avg_ms`, `event_gap_median_ms`, `event_gap_p95_ms`, `event_gap_min_ms`, `event_gap_max_ms` | ms | Deep context only. `stat_summary` of the median gap between two text events of each request. It estimates the time of one engine pass. It is not a pass count from vLLM. |
+| `decode_reasoning_share` | ratio | Deep context only. Reasoning tokens / (reasoning tokens + answer tokens) over the requests with a rate. `count_tokens` estimates both counts. It reads only `delta.reasoning` as reasoning text. `null` when these requests have no text. |
 | `error` | | Deep context only. Exception type and message. For an HTTP error, the message holds the status code and the server body. Present only when `status` is not `success`. |
 
 ## ttft_breakdown.json

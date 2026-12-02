@@ -84,6 +84,8 @@ The prefix cache probes (`prefix_cache.json`) add no era. They change no existin
 The sandbox step ([sandbox.md](sandbox.md)) adds no era. Its results compare only within one `benchmark_version`
 of `sandbox.json`, one agent-eval commit, one version of each task set, and one set of limits and agents.
 
+The decode rate at depth in `deep_context.json` adds no era and does not change `SCHEMA_VERSION`. It adds new fields only. The TTFT and prefill fields keep their method. The default `deep_context_output_tokens` changes from 64 to 256, so the deep context step takes longer. Thus the whole-run `energy_wh` and the run time grow.
+
 ## Metrics across era boundaries
 
 "Yes" means that the harness measures the metric with the same method on both sides. The vLLM version can still change the number. E1 and E2 also differ in the vLLM and torch versions. Read a difference between them as an effect of the vLLM upgrade.

@@ -148,6 +148,10 @@ def deep_context_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
             "ttft_p95_ms": ms(v.get("ttft_p95_s")),
             "prefill_tps": v.get("prefill_tps_avg"),
             "status": v.get("status"),
+            # Runs before the decode rate at depth have no decode fields.
+            "decode_tps": v.get("decode_median_tok_s"),
+            "event_gap_ms": v.get("event_gap_median_ms"),
+            "reasoning_share": v.get("decode_reasoning_share"),
         }
         for length, v in by_int_key(summary.get("deep_context"))
     ]

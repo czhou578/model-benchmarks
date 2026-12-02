@@ -1,4 +1,4 @@
-"""Tests for the decode rates: per-chunk usage, the rate method, and the stop flag."""
+"""Tests for the decode rates: per-chunk usage, the rate method, the stop flag, and deep context."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import pytest
 
 import dashboard
 import harness.client
-from benchmarks import decode
+from benchmarks import decode, latency
 from harness.client import GenerationResult, ModelClient
 
 
@@ -145,3 +145,62 @@ def test_dashboard_reads_old_decode_rows_as_event_gap():
     assert rows[0]["rate_method"] == "event_gap"
     rows = dashboard.decode_rows({"512": {"tok_per_sec_peak": 40.0, "rate_method": "token_delta"}})
     assert rows[0]["rate_method"] == "token_delta"
+
+
+def test_deep_context_decode_rate_from_the_stream(monkeypatch):
+    captured: list[dict] = []
+    _patch(monkeypatch, _mtp_stream(), captured)
+    row = latency.run_deep_context(ModelClient("http://x", "m"), [32], output_tokens=5, repeats=1)["32"]
+
+    assert captured[0]["stream_options"]["continuous_usage_stats"] is True
+    assert captured[0]["max_tokens"] == 5
+    # Text events at 1.0, 1.1, 1.2 s with 1, 4, 5 tokens: 4 tokens in 0.2 s.
+    assert row["ttft_median_s"] == 1.0 and row["n"] == 1
+    assert row["decode_median_tok_s"] == pytest.approx(20.0)
+    assert row["event_gap_median_ms"] == pytest.approx(100.0)
+    assert row["decode_n"] == 1 and row["max_tokens"] == 5
+    assert row["decode_reasoning_share"] == pytest.approx(1 / 3, abs=1e-3)
+
+
+class _SeqClient:
+    def __init__(self, items: list[GenerationResult | Exception]) -> None:
+        self.items = items
+
+    def generate(self, prompt: str, **kwargs: Any) -> GenerationResult:
+        item = self.items.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+
+def _depth_gen(ttft: float, out: int, gaps: list[float], deltas: list[int] | None,
+               reasoning: str = "") -> GenerationResult:
+    return GenerationResult(
+        prompt_tokens=100, ttft_s=ttft, total_time_s=ttft + sum(gaps), output_text=reasoning,
+        output_tokens=out, reasoning_text=reasoning, per_token_times=gaps, per_event_token_deltas=deltas,
+    )
+
+
+def test_deep_context_decode_skips_short_requests_and_keeps_ttft():
+    client = _SeqClient([
+        _depth_gen(0.5, 8, [0.02, 0.02, 0.04], [1, 1, 2], reasoning="r r r"),  # 4 / 0.08 s
+        _depth_gen(0.7, 8, [0.04, 0.04, 0.04], [1, 1, 1]),  # 3 / 0.12 s
+        _depth_gen(0.6, 3, [0.02], [1]),  # stopped before max_tokens
+        _depth_gen(0.5, 8, [], []),  # one text event only
+        _depth_gen(0.5, 8, [0.02], None),  # no per-chunk usage
+        _depth_gen(0.4, 2, [0.02], [1]),
+        RuntimeError("HTTP 500: engine error"),
+    ])
+    result = latency.run_deep_context(client, [32, 64], output_tokens=8, repeats=5)
+    row, failed = result["32"], result["64"]
+
+    assert row["n"] == 5 and row["ttft_median_s"] == 0.5 and row["ttft_avg_s"] == 0.56
+    assert row["decode_n"] == 2 and row["decode_stopped_early"] == 1
+    assert row["decode_median_tok_s"] == 37.5
+    assert row["decode_min_tok_s"] == 25.0 and row["decode_max_tok_s"] == 50.0
+    assert row["event_gap_median_ms"] == pytest.approx(30.0)
+    assert row["decode_reasoning_share"] == 1.0
+    # A failed length keeps the TTFT of the request before the error and has no rate.
+    assert failed["status"] == "request_error" and failed["n"] == 1
+    assert failed["decode_n"] == 0 and failed["decode_median_tok_s"] is None
+    assert failed["event_gap_median_ms"] is None and failed["decode_reasoning_share"] is None
