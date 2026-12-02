@@ -100,6 +100,7 @@ The harness sends vLLM request fields such as `cache_salt`. Another server can i
 | `--server-mode {managed,external}` | Override `server.mode` from the model config. |
 | `--compare-spec` | Restart vLLM with and without `speculative_config`, then compare decode speed. |
 | `--sandbox`, `--only-sandbox` | Run the sandbox step after the other steps, or only the sandbox step. See [docs/sandbox.md](docs/sandbox.md). |
+| `--only-prefix-cache` | Run only the prefix cache step. Use it with a config in `models/prefix_cache/`, which has the prefix cache on. |
 | `--sandbox-allow-no-prefix-cache` | Run the sandbox step although the server has prefix caching off. |
 | `--results-dir DIR` | Write run dirs under `DIR`. The default is `results/` in the repo root. |
 

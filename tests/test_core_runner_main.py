@@ -225,6 +225,12 @@ def test_only_sandbox_runs_only_the_sandbox_step(tmp_path, monkeypatch):
     assert summary["sandbox"]["status"] == "completed" and summary["sandbox"]["prefix_cache_hit_rate"] == 52.2
 
 
+def test_only_prefix_cache_runs_only_the_prefix_cache_step(tmp_path, monkeypatch):
+    calls, run_dir, summary = _run_main(tmp_path, monkeypatch, "--only-prefix-cache")
+    assert calls == ["prefix_cache"] and (run_dir / "prefix_cache.json").exists()
+    assert summary["status"] == "completed" and "decode" not in summary
+
+
 def test_sandbox_runs_last_and_a_failure_does_not_stop_the_run(tmp_path, monkeypatch):
     seen: list[str] = []
     monkeypatch.setattr(core_runner, "run_sandbox", _fake_sandbox(seen, RuntimeError("no checkout")))
