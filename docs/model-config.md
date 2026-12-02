@@ -123,6 +123,11 @@ The runner does not validate keys. It ignores an unknown key, so a misspelled ke
 | `tool_calling_chat_template_kwargs` | map | none | no | Sent as `chat_template_kwargs` in each request. | tool calling |
 | `tool_calling_request_timeout_s` | float | 600 | no | Read timeout of each request, in seconds. 4096 tokens at 12.3 tok/s take about 330 s, so 120 s was too short. | tool calling |
 | `tool_calling_repeats` | int | 1 | no | Number of passes over the task set. With more than 1, `tool_calling.json` adds the mean and the spread of the composite and the pass count. | tool calling |
+| `quality_sets` | list | `[gsm8k]` | no | The answer quality sets. | answer quality |
+| `quality_concurrency` | int | `--max-num-seqs` of `server.command`, else 8 | no | Requests at the same time. | answer quality |
+| `quality_max_tokens`, `quality_retry_max_tokens` | map, int | `{gsm8k: 2048}`, 8192 | no | The token cap of each set (reasoning tokens count), and the cap of the one retry after a cut answer. A retry cap at or below the set cap turns the retry off. | answer quality |
+| `quality_limit` | int | none | no | Items of each set, at most. Without it, GSM8K runs its first 300 problems. | answer quality |
+| `quality_cache_dir` | path | `$MODEL_BENCHMARKS_CACHE`, else `~/.cache/model-benchmarks` | no | The folder of the downloaded data. | answer quality |
 | `speculative_config` | JSON string or map | none | for `--compare-spec` | Value of `--speculative-config` for the spec-enabled server. | `--compare-spec` |
 | `sandbox.agent_eval_dir` | path | `~/Projects/dsv4-specialize/agent-eval` | no | The agent-eval checkout. | sandbox |
 | `sandbox.agent_eval_commit` | commit or tag | none | for the sandbox step | The pinned commit. The step refuses another commit or local changes. | sandbox |

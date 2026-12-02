@@ -12,10 +12,10 @@ This page tells how `core_runner.py` takes each measurement. [results-schema.md]
    - At the time limit, the `TimeoutError` holds the last error. For an HTTP error, this is the status and the server body.
    - After readiness, it sends `GET /version`, `GET /v1/models`, and `GET /metrics`. It writes the server vLLM version, the model identity, and the server limits to `environment.json`.
 4. It starts the GPU monitor.
-5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, mixed load, prefill scaling, prefix cache probes, FLOP analysis, tool calling, speculative decoding comparison.
+5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, mixed load, prefill scaling, prefix cache probes, FLOP analysis, tool calling, answer quality, speculative decoding comparison.
 6. It reads the end memory point. It stops the GPU monitor and the managed server, and writes `summary.json`.
 
-The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency and mixed load benchmarks.
+The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency, mixed load, and answer quality benchmarks.
 
 ## Client-side TTFT
 
@@ -42,10 +42,20 @@ Most of these values have no model config key. The table names the key where one
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
 | Prefix cache probes | document text with a new tag, calibrated to the exact length | 1 | `prefix_cache_repetitions` × 3 | new UUID per repetition, shared by its cold, warm, and edit requests | one warm-up request per length |
 | Tool calling | the task prompts | `tool_calling_max_tokens` | `tool_calling_repeats` (default 1) | new UUID per request | 0.5 s pause between tasks |
+| Answer quality | GSM8K problems | `quality_max_tokens` (GSM8K 2048), one retry at `quality_retry_max_tokens` (8192) | 1 per item | none | none |
 
 All requests use temperature 0, except the concurrency requests, which use `concurrency_temperature`.
 
 `build_prompt_of_length` repeats creative-writing text and cuts it to `n` tokens of tiktoken `cl100k_base`. The server counts tokens with the model tokenizer and adds the chat template, so its count differs from `n`.
+
+## Answer quality
+
+The speed benchmarks do not check the answers, and a quantized model can be fast and wrong. `run_quality` checks the answers with the method of the DGPP reference engine.
+
+- GSM8K: the first 300 problems of the test file of `openai/grade-school-math`. The runner downloads the file once into the data cache and checks its SHA-256. A failed download or another checksum gives the set `status: failed`, and the run continues.
+- The prompt asks for the final answer on the last line as `Answer: <number>`. The check reads the answer text after the last `</think>`, not the reasoning text. It takes the last number. It removes `$` and thousands commas, and compares the value with the number after `####` of the reference. Thus `18.0` equals `18`.
+- An answer cut at the cap (`finish_reason` `length`) fails, also when its last number matches. A thinking model that reasons to the cap has no answer text. The answer gets one retry with the cap `quality_retry_max_tokens`. The score keeps the verdict of the first cap. `retry_completed` and `retry_passed` count the retries.
+- A thread pool sends `quality_concurrency` requests at the same time, at temperature 0 and with no salt. The default is the slot count of the server (`--max-num-seqs`), else 8, the smallest slot count of the configs. The vLLM queue holds more requests, so a larger pool adds no speed. Batched requests can give a different answer from run to run.
 
 ## Repeats and percentiles
 

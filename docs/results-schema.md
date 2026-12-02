@@ -22,6 +22,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | `prefix_cache.json` | `run_prefix_cache` | without `--skip-prefix-cache` |
 | `flops_analysis.json` | `run_flops_analysis` | always |
 | `tool_calling.json` | `run_tool_calling_benchmark` | when the benchmark ends without an error |
+| `quality.json` | `run_quality` | without `--skip-quality`, when the step ends without an error |
 | `spec_enabled.json`, `spec_disabled.json`, `spec_comparison.json` | `step_spec_comparison`, `compare_spec_decode_results` | with `--compare-spec` |
 | `spec_enabled_classes.json`, `spec_disabled_classes.json` | `step_spec_comparison`, `run_decode_classes` | with `--compare-spec`, without `--skip-decode-classes`, if the class run of the variant succeeds |
 | `resolved_server_spec_enabled.json`, `resolved_server_spec_disabled.json` | `VllmServer.save_metadata` | with `--compare-spec` |
@@ -78,6 +79,7 @@ Read these points before you compare numbers.
 | `prefix_cache` | | `status`, and for each length `status`, `n_success`, `cold_cache_hits`, and the median of each `aggregated` entry. |
 | `flops_analysis` | | `status` (from `estimate_status`) and `model` (from `architecture.model`). |
 | `tool_calling` | | `status` (`completed` or `failed`). When `completed`: `composite_score`, `composite_components`, `total_tasks`, `total_correct`, `categories` (names only), `failure_modes`, and `repeats` when `tool_calling_repeats` is above 1. When `failed`: `error` (exception type and message) only. Runs before this field have no `status`. |
+| `quality` | | `status`, and for each set in `sets`: `status`, `passed`, `total`, `at_cap`, `retry_completed`, `retry_passed`, `errors`, or `error` for a failed set. A step error gives `status: failed` and `error` only. |
 | `gpu` | | GPU data of the whole run. See the next table. |
 | `decode_energy` | | GPU energy of the decode benchmark. See the next table. Present when the decode benchmark and the GPU monitor ran. |
 | `energy_per_token_wh` | Wh/token | Old runs only. Whole-run energy / decode output tokens. Do not use it. |
@@ -385,6 +387,17 @@ Each request uses `max_tokens` from `reasoning_max_tokens` (default 4096). Old r
 ## tool_calling.json
 
 Top-level fields: `config`, `total_tasks`, `total_correct`, `composite_score` (0 to 6), `composite_components`, `category_scores`, `per_task`, `failure_modes`, and `repeats` when the run has more than 1 repeat. [tool-calling.md](tool-calling.md) describes the fields and the scoring.
+
+## quality.json
+
+`run_quality` in `benchmarks/quality.py` writes this file. [methodology.md](methodology.md#answer-quality) describes the method. Top-level fields: `status`, `config` (`benchmark_version`, `sets`, `concurrency`, `retry_max_tokens`, `temperature`, `limit`, `start_time`, `end_time`), and `sets`. Each entry of `sets`:
+
+| Field | Meaning |
+|---|---|
+| `status`, `error`, `config` | `completed`, or `failed` with the error text, for example a checksum mismatch. `config`: `max_tokens` (the cap), and for GSM8K the `source` URL and its `sha256`. |
+| `total`, `passed`, `pass_rate`, `errors` | Items, passed items at the cap, `passed / total`, and items whose request failed. A failed request fails its item. |
+| `at_cap`, `retry_completed`, `retry_passed` | Items whose first answer has `finish_reason` `length`, retries that end before the retry cap, and the passed ones of them. |
+| `elapsed_s`, `gpu`, `per_item` | Time of the set, its GPU window (or `null`), and one record per item: `id`, `expected`, `got`, `passed`, `finish_reason`, `output_tokens`, `answer_tail` (the last 200 characters), and `error` or `retry` (the same fields for the retry). |
 
 ## sandbox.json
 

@@ -52,6 +52,8 @@ from benchmarks.mixed_load import summary_entry as mixed_load_summary
 from benchmarks.prefill import run_prefill_scaling
 from benchmarks.prefix_cache import run_prefix_cache
 from benchmarks.prefix_cache import summary_entry as prefix_cache_summary
+from benchmarks.quality import run_quality
+from benchmarks.quality import summary_entry as quality_summary
 from benchmarks.reasoning import run_reasoning_benchmark
 from benchmarks.sandbox import run_sandbox
 from benchmarks.sandbox import summary_entry as sandbox_summary
@@ -371,6 +373,29 @@ def step_tool_calling(run: Run) -> None:
         print(f"[core_runner] warning: tool-calling benchmark failed: {exc}")
 
 
+def max_num_seqs(command: list[str]) -> int | None:
+    """Return the ``--max-num-seqs`` value (the slot count) of a server command, or None."""
+    args = " ".join(map(str, command)).replace("=", " ").split()
+    return int(args[args.index("--max-num-seqs") + 1]) if "--max-num-seqs" in args[:-1] else None
+
+
+def step_quality(run: Run) -> None:
+    """Run the answer quality sets. A failure goes to the summary, and the run continues. Default concurrency: the slot count."""
+    cfg = run.cfg
+    try:
+        assert run.client is not None
+        slots = max_num_seqs((cfg.get("server") or {}).get("command") or [])
+        print(f"[core_runner] answer quality sets {cfg.get('quality_sets') or 'default'}")
+        result = run_quality(
+            run.client, sets=cfg.get("quality_sets"), concurrency=int(cfg.get("quality_concurrency") or slots or 8),
+            retry_max_tokens=int(cfg.get("quality_retry_max_tokens", 8192)), max_tokens=cfg.get("quality_max_tokens"),
+            limit=cfg.get("quality_limit"), cache_dir=cfg.get("quality_cache_dir"), gpu_monitor=run.monitor)
+        run.record("quality", result, summary_entry=quality_summary(result))
+    except Exception as exc:
+        run.summary["quality"] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        print(f"[core_runner] warning: quality step failed: {exc}")
+
+
 # vLLM 0.33.0 flags that turn on speculative decoding. Each takes one value,
 # as the next argument or after "=". "--speculative-config.<key>" also counts.
 SPEC_FLAGS = ("--speculative-config", "-sc", "--spec-method", "--spec-model", "--spec-tokens")
@@ -519,6 +544,8 @@ def run_benchmarks(run: Run) -> None:
         step_flops(run)
     if not args.skip_tool_calling:
         step_tool_calling(run)
+    if not args.skip_quality:
+        step_quality(run)
     if args.compare_spec:
         step_spec_comparison(run)
     if args.sandbox:
@@ -541,6 +568,7 @@ def main():
     parser.add_argument("--skip-deep-context", action="store_true", help="Skip the deep context benchmark")
     parser.add_argument("--skip-flops", action="store_true", help="Skip the FLOP analysis")
     parser.add_argument("--skip-tool-calling", action="store_true", help="Skip the tool-calling benchmark")
+    parser.add_argument("--skip-quality", action="store_true", help="Skip the answer quality sets")
     parser.add_argument("--compare-spec", action="store_true",
                         help="Run decode benchmark with spec-dec enabled and disabled, then compare")
     parser.add_argument("--sandbox", action="store_true",

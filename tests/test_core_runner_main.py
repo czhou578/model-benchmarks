@@ -19,6 +19,7 @@ import benchmarks.latency
 import benchmarks.mixed_load
 import benchmarks.prefill
 import benchmarks.prefix_cache
+import benchmarks.quality
 import benchmarks.reasoning
 import benchmarks.tool_calling
 import benchmarks.ttft_breakdown
@@ -28,6 +29,7 @@ from harness.provenance import SCHEMA_VERSION
 ALL_STEPS = [
     "latency", "deep_context", "ttft_breakdown", "decode", "decode_classes", "reasoning",
     "concurrency", "mixed_load", "prefill_scaling", "prefix_cache", "flops_analysis", "tool_calling",
+    "quality",
 ]
 
 
@@ -103,6 +105,8 @@ def _run_main(tmp_path, monkeypatch, *flags, tool_calling_error=None, extra_cfg=
     _patch(monkeypatch, benchmarks.architecture_flops, "run_flops_analysis",
            fake("flops_analysis", {"estimate_status": "unsupported"}))
     _patch(monkeypatch, benchmarks.tool_calling, "run_tool_calling_benchmark", fake_tool_calling)
+    _patch(monkeypatch, benchmarks.quality, "run_quality", fake("quality", {"status": "completed", "sets": {
+        "gsm8k": {"status": "completed", "passed": 1, "total": 1, "per_item": [{}]}}}))
 
     config = tmp_path / "model.yml"
     config.write_text(yaml.safe_dump({
@@ -136,7 +140,7 @@ def test_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):
     flags = ["--skip-latency", "--skip-ttft", "--skip-decode", "--skip-decode-classes", "--skip-reasoning",
              "--skip-concurrency", "--skip-mixed-load", "--skip-prefill", "--skip-prefix-cache"]
     calls, run_dir, summary = _run_main(tmp_path, monkeypatch, *flags)
-    assert calls == ["deep_context", "flops_analysis", "tool_calling"]
+    assert calls == ["deep_context", "flops_analysis", "tool_calling", "quality"]
     assert "latency" not in summary and "decode" not in summary and "decode_classes" not in summary
     assert not (run_dir / "decode_classes.json").exists()
 
@@ -185,6 +189,25 @@ def test_tool_calling_failure_is_recorded_and_the_run_completes(tmp_path, monkey
     _, _, summary = _run_main(tmp_path, monkeypatch, tool_calling_error=RuntimeError("boom"))
     assert summary["status"] == "completed"
     assert summary["tool_calling"] == {"status": "failed", "error": "RuntimeError: boom"}
+
+
+def test_quality_keys_slot_count_and_short_summary(tmp_path, monkeypatch):
+    seen: dict = {}
+    _, run_dir, summary = _run_main(tmp_path, monkeypatch, seen=seen)
+    assert seen["quality"]["concurrency"] == 8 and summary["quality"]["sets"]["gsm8k"]["passed"] == 1
+    assert "per_item" in json.loads((run_dir / "quality.json").read_text())["sets"]["gsm8k"]
+    (tmp_path / "slots").mkdir()
+    cfg = {"server": {"mode": "external", "command": ["vllm", "--max-num-seqs=16"]}}
+    _run_main(tmp_path / "slots", monkeypatch, extra_cfg=cfg, seen=seen)
+    assert seen["quality"]["concurrency"] == 16 and core_runner.max_num_seqs(["--max-num-seqs"]) is None
+
+
+def test_quality_failure_is_recorded_and_the_run_completes(tmp_path, monkeypatch):
+    calls, _, summary = _run_main(tmp_path, monkeypatch, extra_cfg={"quality_concurrency": "x"})
+    assert summary["status"] == "completed" and calls[-1] == "tool_calling"
+    assert summary["quality"] == {"status": "failed", "error": "ValueError: invalid literal for int() with base 10: 'x'"}
+    _, _, summary = _run_main(tmp_path / "results", monkeypatch, "--skip-quality")
+    assert "quality" not in summary
 
 
 def test_compare_spec_needs_managed_mode(tmp_path, monkeypatch):
