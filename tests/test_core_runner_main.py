@@ -85,6 +85,7 @@ def _run_main(tmp_path, monkeypatch, *flags, tool_calling_error=None, extra_cfg=
     monkeypatch.setattr(core_runner, "GpuMonitor", _FakeMonitor)
     monkeypatch.setattr(core_runner, "collect_environment", lambda: {"gpu_name": "fake"})
     monkeypatch.setattr(core_runner, "fetch_server_version", lambda *args: "0.33.0")
+    monkeypatch.setattr(core_runner, "server_setup", lambda *args: {"model": {"id": "m"}, "server_limits": {}})
     monkeypatch.setattr(core_runner.time, "sleep", lambda s: None)
     _patch(monkeypatch, benchmarks.latency, "run_latency_sweep", fake("latency", {}))
     _patch(monkeypatch, benchmarks.latency, "run_deep_context", fake("deep_context", {}))
@@ -232,3 +233,13 @@ def test_sandbox_runs_last_and_a_failure_does_not_stop_the_run(tmp_path, monkeyp
     assert calls == ALL_STEPS and seen == ["fake-model"]
     assert summary["status"] == "completed"
     assert summary["sandbox"] == {"status": "failed", "error": "RuntimeError: no checkout"}
+
+
+def test_environment_records_the_model_and_summary_records_memory(tmp_path, monkeypatch):
+    points = iter([{"swap_used_kib": 10}, {"swap_used_kib": 25}])
+    monkeypatch.setattr(core_runner, "memory_point", lambda: next(points))
+    _, run_dir, summary = _run_main(tmp_path, monkeypatch)
+    env = json.loads((run_dir / "environment.json").read_text())
+    assert env["model"] == {"id": "m"} and env["server_limits"] == {}
+    assert env["gpu_name"] == "fake" and env["vllm_server_version"] == "0.33.0"
+    assert summary["memory"]["swap_used_delta_kib"] == 15
