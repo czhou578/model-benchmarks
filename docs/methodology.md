@@ -12,10 +12,10 @@ This page tells how `core_runner.py` takes each measurement. [results-schema.md]
    - At the time limit, the `TimeoutError` holds the last error. For an HTTP error, this is the status and the server body.
    - After readiness, it sends `GET /version` and writes the server vLLM version to `environment.json`.
 4. It starts the GPU monitor.
-5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, prefill scaling, prefix cache probes, FLOP analysis, tool calling, speculative decoding comparison.
+5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, mixed load, prefill scaling, prefix cache probes, FLOP analysis, tool calling, speculative decoding comparison.
 6. It stops the GPU monitor and the managed server, and writes `summary.json`.
 
-The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency benchmark.
+The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency and mixed load benchmarks.
 
 ## Client-side TTFT
 
@@ -38,6 +38,7 @@ Most of these values have no model config key. The table names the key where one
 | Decode per prompt class | three fixed prompts per class in `benchmarks/decode_classes.py` | `decode_class_reasoning_max_tokens` (4096) + `decode_class_answer_tokens` (256); the client stops after the answer tokens | `decode_class_repeats` (1) per prompt | new UUID per request | none |
 | Reasoning | `reasoning_prompts` | `reasoning_max_tokens` (4096) | 1 | new UUID per request | none |
 | Concurrency | `build_distinct_prompts`: a distinct prompt per request, calibrated to 256 tokens | `concurrency_max_tokens` | `concurrency_requests_per_level` | new UUID per request, when the server accepts `cache_salt` | none |
+| Mixed load | document text with a new tag, calibrated to the exact length; a story prompt for the decode stream | 1; the decode stream gets 256, then a budget | 1 per length and arrival count | new UUID per request, when the server accepts `cache_salt` | none |
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
 | Prefix cache probes | document text with a new tag, calibrated to the exact length | 1 | `prefix_cache_repetitions` × 3 | new UUID per repetition, shared by its cold, warm, and edit requests | one warm-up request per length |
 | Tool calling | the task prompts | `tool_calling_max_tokens` | `tool_calling_repeats` (default 1) | new UUID per request | 0.5 s pause between tasks |
@@ -156,6 +157,18 @@ Each request sends its own prompt (`prompt_mode: "distinct"`):
 - Wall time runs from the first submit to the last completion. Aggregate throughput is the output tokens of all successful requests divided by the wall time.
 - A request can stop at the end-of-sequence token before `max_tokens`. So output lengths can differ.
 - When `concurrency_requests_per_level` is below a level, fewer requests than workers run at that level. The runner prints a warning at the start.
+
+## Mixed load
+
+Several agents often share one server. One agent decodes a long answer, and another agent sends a long history. The concurrency benchmark sends equal short requests, so it does not show this case.
+
+- A decode stream alone gives the baseline rate: a story prompt, 256 tokens, with per-chunk usage. The kind of decode text does not matter.
+- For each length in `mixed_load_lengths` and each count in `mixed_load_arrivals`, that count of long prompts arrives together without a decode stream, with `max_tokens` 1. This gives the baseline TTFT.
+- Then a new decode stream starts. After the baseline decode TTFT plus 2 s, the same count of new long prompts arrives together.
+- Each long prompt starts with a new tag. Each request also gets a new salt when the server accepts `cache_salt`. So no long prompt hits the prefix cache. The prefill window starts when the first long request starts. It ends at the last first token of a long request. `cut_stream` cuts the decode stream into the parts before, during, and after the window. An event time is the request start plus the TTFT plus the sum of the earlier gaps.
+- The decode budget is the baseline rate × (2 s + 2 × the longest baseline TTFT + 2 s), at most `mixed_load_max_decode_tokens`. A stream that ends before the window end gives `status: stream_ended_early` and no rate during the window.
+- After an out-of-memory error or a lost connection, the benchmark skips all later lengths in the list.
+- Limits: the client gives no event callback and no absolute event times. So the long prompts arrive after a fixed time, not after a token count. The request start is `time.time()` before the call, not the start time inside the client.
 
 ## Speculative decoding comparison (`--compare-spec`)
 
