@@ -81,6 +81,8 @@ def _measure(client: ModelClient, prompt: str, answer_tokens: int, reasoning_max
     exact = gen.answer_window_tokens is not None
     window_tokens = gen.answer_window_tokens if exact else count_tokens(gen.answer_text) if has_answer else None
     rate = window_tokens / gen.answer_window_s if window_tokens and gen.answer_window_s else None
+    # One stream event is one engine step in vLLM. With speculative decoding, an event can hold several tokens.
+    gaps = gen.per_token_times[gen.answer_first_gap:] if gen.answer_first_gap is not None else []
     return {
         "output_tokens": gen.output_tokens,
         "finish_reason": gen.finish_reason,
@@ -93,6 +95,8 @@ def _measure(client: ModelClient, prompt: str, answer_tokens: int, reasoning_max
         # Think tags in the content: the client cannot tell them from answer text.
         "window_scope": "all_text" if method == "tags" else "answer",
         "tok_per_sec": round(rate, 2) if rate else None,
+        "event_gap_median_ms": round(statistics.median(gaps) * 1000, 2) if gaps else None,
+        "tokens_per_event": round(window_tokens / len(gaps), 3) if exact and window_tokens and gaps else None,
         "reasoning_tokens": reasoning,
         "answer_tokens": answer,
         "reasoning_share": round(reasoning / (reasoning + answer), 3) if reasoning + answer else None,
@@ -108,6 +112,8 @@ def _class_entry(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ttfts = [r["ttft_s"] for r in ok if r["ttft_s"] is not None]
     shares = [r["reasoning_share"] for r in ok if r["reasoning_share"] is not None]
     windows = [r["answer_window_tokens"] for r in ok]
+    gaps = [r["event_gap_median_ms"] for r in ok if r.get("event_gap_median_ms") is not None]
+    per_event = [r["tokens_per_event"] for r in ok if r.get("tokens_per_event") is not None]
     return {
         "n_requests": len(rows),
         "n_success": len(ok),
@@ -115,6 +121,8 @@ def _class_entry(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "tok_per_sec_min": min(rates) if rates else None,
         "tok_per_sec_max": max(rates) if rates else None,
         "answer_window_tokens_median": statistics.median(windows) if windows else None,
+        "event_gap_median_ms": round(statistics.median(gaps), 2) if gaps else None,
+        "tokens_per_event_median": round(statistics.median(per_event), 3) if per_event else None,
         "ttft_median_s": round(statistics.median(ttfts), 4) if ttfts else None,
         "reasoning_share_median": round(statistics.median(shares), 3) if shares else None,
         "per_request": rows,

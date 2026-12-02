@@ -35,6 +35,10 @@ def run_decode_speed(client: ModelClient, output_lengths: list[int],
         decode_time = gen.total_time_s - gen.ttft_s if gen.ttft_s == gen.ttft_s else gen.total_time_s
         tok_per_sec_overall = gen.output_tokens / decode_time if decode_time > 0 else None
         instant_rates, rate_method = event_rates(gen.per_token_times, gen.per_event_token_deltas)
+        # vLLM measures generation_time from the first output token to the last one.
+        # So the rate does not count the first token, and it has no client or network time.
+        engine_rate = (gen.output_tokens - 1) / gen.generation_time_s if (
+            gen.generation_time_s and gen.output_tokens_exact and gen.output_tokens > 1) else None
 
         # Analyze reasoning tokens (thinking vs answer)
         # Use the already-split reasoning and answer text from the model client
@@ -66,6 +70,7 @@ def run_decode_speed(client: ModelClient, output_lengths: list[int],
             "ttft_s": round(gen.ttft_s, 4) if gen.ttft_s == gen.ttft_s else None,
             "decode_time_s": round(decode_time, 3),
             "tok_per_sec_avg": round(tok_per_sec_overall, 2) if tok_per_sec_overall else None,
+            "engine_tok_per_sec": round(engine_rate, 2) if engine_rate else None,
             "tok_per_sec_peak": round(max(instant_rates), 2) if instant_rates else None,
             "tok_per_sec_min": round(min(instant_rates), 2) if instant_rates else None,
             "tok_per_sec_median": round(statistics.median(instant_rates), 2) if instant_rates else None,

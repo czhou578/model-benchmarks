@@ -27,8 +27,10 @@ class _Client:
         if (name, index) in self.fail:
             raise ConnectionError("server gone")
         window_s = 256 / (BASE[name] + index)
+        # One reasoning gap of 0.5 s, then 128 answer events: 2 tokens for each event.
         fields = {"output_text": "x y z", "answer_text": "x y z", "answer_start_s": 1.0,
-                  "answer_window_s": window_s, "answer_window_tokens": self.tokens, **self.fields}
+                  "answer_window_s": window_s, "answer_window_tokens": self.tokens,
+                  "per_token_times": [0.5] + [window_s / 128] * 128, "answer_first_gap": 1, **self.fields}
         return GenerationResult(prompt_tokens=20, ttft_s=0.5, total_time_s=1.0 + window_s,
                                 output_tokens=self.tokens + 50, finish_reason="client_stop", **fields)
 
@@ -64,6 +66,9 @@ def test_result_follows_the_contract():
     assert (first["answer_start_s"], first["answer_window_s"]) == pytest.approx((1.0, 256 / 90), abs=1e-3)
     assert (first["answer_window_tokens"], first["answer_window_exact"], first["window_scope"]) == (256, True, "answer")
     assert code["answer_window_tokens_median"] == 256
+    # The gap and the tokens per event use the answer window only, not the reasoning gap of 500 ms.
+    assert (first["event_gap_median_ms"], first["tokens_per_event"]) == pytest.approx((256 / 90 / 128 * 1000, 2.0), abs=0.01)
+    assert (code["event_gap_median_ms"], code["tokens_per_event_median"]) == pytest.approx((256 / 91 / 128 * 1000, 2.0), abs=0.01)
     assert [(r["prompt_index"], r["repeat"]) for r in code["per_request"][:3]] == [(0, 0), (0, 1), (1, 0)]
     assert result["class_range"] == {"tok_per_sec_min": pytest.approx(56.0), "tok_per_sec_max": pytest.approx(91.0),
                                      "slowest_class": "chat", "fastest_class": "code"}
@@ -105,6 +110,8 @@ def test_window_tokens_are_an_estimate_without_per_chunk_usage():
     fields = {"answer_window_tokens": None, "answer_window_s": 2.0, "answer_text": "one two three four"}
     first = run_decode_classes(_Client(**fields))["per_class"]["code"]["per_request"][0]
     assert (first["answer_window_tokens"], first["answer_window_exact"], first["tok_per_sec"]) == (4, False, 2.0)
+    # An estimated token count gives no tokens per event. The event gap needs no token count.
+    assert first["tokens_per_event"] is None and first["event_gap_median_ms"] is not None
 
 
 @pytest.mark.parametrize(("fields", "method", "share"), [

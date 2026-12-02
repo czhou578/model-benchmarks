@@ -122,6 +122,7 @@ With speculative decoding, the decode rate depends on the output content. Code a
 - The benchmark sends one request at a time, with temperature 0.
 - The rate covers the answer text only. The answer window starts at the first stream event with answer text (`delta.content`). It ends at the last event with text. Reasoning text (`delta.reasoning`) comes before the window.
 - The rate of a request is the tokens that arrive after the window start, divided by the length of the window. The token counts come from the per-chunk usage of the server (`continuous_usage_stats`). The tokens of the first answer event are not in the count, because their decode time is before the window.
+- `event_gap_median_ms` is the median gap between two stream events in the window. `tokens_per_event` is the window tokens divided by the number of gaps. One event is one engine step of vLLM, so the two fields estimate the time of one decode pass and the tokens of one pass. With speculative decoding, `tokens_per_event` above 1 shows accepted draft tokens.
 - The client closes the stream when `decode_class_answer_tokens` tokens arrived in the window. vLLM then stops the request. `finish_reason` is then `client_stop`. So a thinking model and a model without thinking give the same number of answer tokens.
 - The request `max_tokens` is `decode_class_reasoning_max_tokens` + `decode_class_answer_tokens`. A model that uses all of these tokens for reasoning text gives no rate. Such a request is not a successful request.
 - The class rate is the median rate of the successful requests of the class. The class range is the lowest and the highest class rate.
@@ -179,6 +180,7 @@ In steps 2 and 3, the runner also runs the per-class decode benchmark (`run_deco
 - The GPU monitor runs during both variants. Their samples are part of the run totals.
 - The runner removes a `--speculative-config` flag that `server.command` already contains. So the disabled variant does not use speculative decoding. Runs before this change used speculative decoding in both variants when `server.command` had the flag.
 - With speculative decoding, one stream event can carry several tokens. The decode benchmark asks vLLM for per-chunk usage, so `tok_per_sec_peak`, `tok_per_sec_min`, and `tok_per_sec_median` count all tokens of an event. Read `rate_method` before you compare these fields.
+- `engine_tok_per_sec` in `decode.json` uses the server clock: `(output tokens − 1) / generation_time_ms`. vLLM 0.33.0 measures that time from the first output token to the last one. So the rate has no prefill time, no first token, and no client or network time.
 
 ## GPU samples
 

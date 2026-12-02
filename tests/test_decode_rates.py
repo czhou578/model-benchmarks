@@ -111,8 +111,9 @@ class _Client:
         return self.gen
 
 
-def _gen(output_tokens: int, deltas: list[int] | None, finish: str) -> GenerationResult:
+def _gen(output_tokens: int, deltas: list[int] | None, finish: str, **fields: Any) -> GenerationResult:
     return GenerationResult(
+        **fields,
         prompt_tokens=128, ttft_s=0.5, total_time_s=1.5, output_text="x" * 10,
         output_tokens=output_tokens, answer_text="x" * 10,
         per_token_times=[0.1, 0.1, 0.2], per_event_token_deltas=deltas, finish_reason=finish,
@@ -132,6 +133,16 @@ def test_run_decode_speed_salts_and_uses_token_rates():
     assert first["stopped_early"] is False and first["finish_reason"] == "length"
     assert second["stopped_early"] is True
     assert "output_truncated" not in first
+
+
+def test_engine_rate_uses_the_server_generation_time():
+    # vLLM: generation time is first token to last token, so 511 tokens in 20 s.
+    exact = {"output_tokens_exact": True, "generation_time_s": 20.0}
+    assert decode.run_decode_speed(_Client(_gen(512, None, "length", **exact)), [512])["512"]["engine_tok_per_sec"] == 25.55
+    # No server time, or an estimated token count: no engine rate.
+    for fields in ({}, {"generation_time_s": 20.0}, {"output_tokens_exact": True}):
+        row = decode.run_decode_speed(_Client(_gen(512, None, "length", **fields)), [512])["512"]
+        assert row["engine_tok_per_sec"] is None and row["tok_per_sec_avg"] == 512.0
 
 
 def test_run_decode_speed_falls_back_to_event_gap():

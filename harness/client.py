@@ -63,6 +63,8 @@ class GenerationResult:
     answer_start_s: float | None = None
     answer_window_s: float | None = None
     answer_window_tokens: int | None = None
+    # ``per_token_times[answer_first_gap:]`` are the gaps inside the answer window.
+    answer_first_gap: int | None = None
 
 
 def _parse_server_metrics(metrics: dict[str, Any] | None) -> dict[str, Any]:
@@ -161,6 +163,7 @@ def stream_generation(
     # Time and cumulative token count of the first answer event.
     answer_start_time: float | None = None
     answer_start_tokens: int | None = None
+    answer_first_gap: int | None = None
     with requests.post(
         url, headers=headers, json=payload, stream=True, timeout=300
     ) as resp:
@@ -216,6 +219,7 @@ def stream_generation(
                 event_token_counts.append((obj.get("usage") or {}).get("completion_tokens"))
                 if content_text and answer_start_time is None:
                     answer_start_time, answer_start_tokens = now, event_token_counts[-1]
+                    answer_first_gap = len(per_token_gaps)
             elif (
                 first_token_time is None
                 and usage_token_time is None
@@ -283,6 +287,7 @@ def stream_generation(
         answer_start_s=(answer_start_time - start) if answer_start_time is not None else None,
         answer_window_s=(last_event_time - answer_start_time) if answer_start_time is not None else None,
         answer_window_tokens=answer_window_tokens,
+        answer_first_gap=answer_first_gap,
     )
 
 
