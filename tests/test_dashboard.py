@@ -208,6 +208,29 @@ def test_render_full_page_joins_the_modules() -> None:
     assert html.rstrip().endswith("start();\n})();\n</script>\n\n</body>\n</html>".rstrip())
 
 
+def test_prefix_cache_rows_come_from_the_summary_medians(tmp_path: Path) -> None:
+    run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=False, memory=False)
+    assert dashboard.collect_run(run_dir)["prefix_cache"] == []  # a run before the step
+
+    summary = json.loads((run_dir / "summary.json").read_text())
+    summary["prefix_cache"] = {"status": "completed", "per_length": {
+        "32768": {"status": "no_cached_tokens", "cold_ttft": 6.53, "warm_ttft": 0.166, "edit_ttft": 6.53,
+                  "warm_speedup": 39.42, "edit_speedup": 1.0, "warm_cached_share": 0.0, "edit_cached_share": 0.0},
+        "8192": {"status": "skipped_after_oom"},
+    }}
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+    skipped, row = dashboard.collect_run(run_dir)["prefix_cache"]
+    assert (skipped["x"], skipped["status"], skipped["warm_speedup"], skipped["cold_ms"]) == (8192, "skipped_after_oom", None, None)
+    assert (row["x"], row["cold_ms"], row["warm_ms"], row["edit_ms"]) == (32768, 6530.0, 166.0, 6530.0)
+    assert (row["warm_speedup"], row["edit_speedup"], row["status"]) == (39.42, 1.0, "no_cached_tokens")
+    assert 'id: "prefix_cache"' in dashboard.render(dashboard.build_payload(tmp_path), fragment=False)
+
+    # A step with the cache off has no per_length entries.
+    summary["prefix_cache"] = {"status": "prefix_cache_off", "per_length": {}}
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+    assert dashboard.collect_run(run_dir)["prefix_cache"] == []
+
+
 def test_collect_memory_samples(tmp_path: Path) -> None:
     old, new = _two_runs(tmp_path)
 

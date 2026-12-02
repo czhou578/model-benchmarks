@@ -56,6 +56,7 @@ VS Code forwards the port and opens the page in your browser. Reload the page af
 - Two charts for the sandbox step ([sandbox.md](sandbox.md)): the share of agent tasks passed and the share of hallucinations, for each task set, with the 95% interval as a whisker. The "Sandbox runs" table gives the tasks, the median minutes and tokens, the stops, the measured and the best prefix-cache hit rate, the agents and the agent-eval commit. The page reads `summary.json` and `sandbox.json`.
 - Two tables: "All runs" with the era, the key numbers, and the server settings, and "Server-side TTFT split". The "Prefix cache" column shows the flag in the server command, or "default" when the command has no flag.
 - A Table toggle on each chart. The toggle shows the chart values as a table.
+- A chart for the prefix cache speed-up, from `prefix_cache` in `summary.json`: the cold TTFT divided by the warm TTFT and by the edit TTFT, for each prompt length. Its table gives the three TTFT values and the status. The chart appears when a shown run has a speed-up.
 - Run filter chips above the charts. Each chip shows or hides one run.
 
 The memory headroom chart needs `memory_samples.csv` from `memory_guard.py`. See [dgx-spark.md](dgx-spark.md).
