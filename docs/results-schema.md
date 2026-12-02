@@ -7,7 +7,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | File | Written by | When |
 |---|---|---|
 | `model_config.yml` | `main`, a copy of the `--model` file | always |
-| `environment.json` | `collect_environment` | always |
+| `environment.json` | `collect_environment`, `server_setup` | always |
 | `resolved_server.json` | `VllmServer.save_metadata` | managed mode |
 | `vllm.log` | `VllmServer.start`, stdout and stderr of vLLM | managed mode |
 | `latency.json` | `run_latency_sweep` | without `--skip-latency` |
@@ -70,6 +70,7 @@ Read these points before you compare numbers.
 | `harness` | | Provenance of the harness (`harness_provenance` in `harness/provenance.py`). See the next table. Runs before E3 do not have it. |
 | `run_label` | | `run_label` from the model config, as text. It tells the purpose of the run. Present only when the config sets it. |
 | `error` | | Exception type and message. Present only when `status` is `failed`. |
+| `memory` | KiB | Host memory from `/proc/meminfo` (`memory_point` in `harness/run_setup.py`). `start` is before the server starts. `end` is after the last step, before the server stops. Each point holds `mem_available_kib`, `swap_total_kib`, and `swap_used_kib` (`SwapTotal` − `SwapFree`). A point is `null` without `/proc/meminfo`. `swap_used_delta_kib` is the end minus the start. |
 | `latency`, `deep_context`, `ttft_breakdown`, `decode`, `reasoning`, `concurrency`, `spec_comparison` | | Full copy of the file with the same name. |
 | `decode_classes` | | `decode_classes.json` without the `per_request` list of each class. |
 | `prefill_scaling` | | `status` and `n_success` for each length. |
@@ -131,7 +132,28 @@ GPU data (`GpuMonitor.stop` for the whole run, `_window_summary` for one window)
 | `torch_version`, `vllm_version` | `__version__` in the Python that runs core_runner.py. A managed server can use another Python. |
 | `vllm_server_version` | The `version` from `GET <base_url>/version` of the server, after readiness. It is the version that served the requests. `null` when the request fails, or when the run stops before readiness. |
 
-The runner writes the file before it starts the server. It writes the file again after readiness, with `vllm_server_version`. The file records no model revision and no weight checksum.
+| `model` | The model that the server loaded (`server_setup` in `harness/run_setup.py`). See the next table. |
+| `server_limits` | The limits of the server. See the next table. |
+
+The runner writes the file before it starts the server. Then `vllm_server_version`, `model`, and `server_limits` are `null`. The runner writes the file again after readiness, with these fields.
+
+`model`. The runner reads the entry of `GET /v1/models` whose `id` is the endpoint model name, else the first entry. It looks for the model in its own Hugging Face cache (`HF_HUB_CACHE`, else `HF_HOME/hub`, else `~/.cache/huggingface/hub`). A container path of a snapshot gives the same snapshot in that cache.
+
+| Field | Meaning |
+|---|---|
+| `id`, `root` | `id` and `root` of the entry. For a snapshot path, `root` is the repo id. For another local path, `root` is only the folder name, so the file holds no home directory path. |
+| `source` | `hf_cache` when the runner finds the snapshot in its cache, `local_path` for another absolute path, else `null`. |
+| `revision` | The snapshot commit: from the snapshot path, or from `refs/main` (`refs/<--revision>`) for a repo id. `null` for a local path or a model that is not in the cache. |
+| `fingerprint` | SHA-256 of a list of `config.json` and the weight files (`.safetensors`, `.bin`, `.gguf`, `.pt`, `.pth`). A symlink gives its blob name, which is a content hash. A plain `config.json` gives the hash of its content, a plain weight file its size. The runner reads no weight data. `null` when the runner cannot see the folder. |
+
+`server_limits` holds the value of each limit and `source`, a map from each field to `/v1/models`, `/metrics`, `command`, or `null`. A server value comes before a flag of `server.command`. In external mode, the flag fields are `null`.
+
+| Field | Server source | Flag |
+|---|---|---|
+| `max_model_len` | `max_model_len` in `/v1/models` | `--max-model-len` |
+| `kv_cache_memory_bytes`, `kv_cache_dtype`, `gpu_memory_utilization` | Labels `kv_cache_memory_bytes`, `cache_dtype`, `gpu_memory_utilization` of `vllm:cache_config_info` in `/metrics` | `--kv-cache-memory-bytes` (as text, for example `16G`), `--kv-cache-dtype`, `--gpu-memory-utilization` |
+| `kv_cache_tokens` | Label `kv_cache_size_tokens` of `vllm:cache_config_info` | – |
+| `max_num_seqs`, `dtype`, `quantization` | – | `--max-num-seqs`, `--dtype`, `--quantization` |
 
 ## resolved_server.json
 
@@ -414,6 +436,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 Old run dirs differ from this page. [comparability.md](comparability.md) names the eras E0 to E5 and tells which metrics you can compare.
 
 - Runs before the temperature change have no `gpu_temp_*` and `sys_temp_*` fields, and no temperature columns in `gpu_samples.csv`.
+- Runs before December 2026 have no `memory` block in `summary.json`, and no `model` and `server_limits` in `environment.json`.
 
 E0 runs (July 2026):
 

@@ -4,16 +4,16 @@ This page tells how `core_runner.py` takes each measurement. [results-schema.md]
 
 ## Run sequence
 
-1. The runner copies the model config to the run dir and writes `environment.json`.
+1. The runner copies the model config to the run dir and writes `environment.json`. It reads the start memory point from `/proc/meminfo`.
 2. In managed mode, it starts the server and writes `resolved_server.json`.
 3. It waits for readiness (`ModelClient.wait_until_ready`):
    - It polls `GET /v1/models` every `ready_poll_s` seconds until the server returns HTTP 200.
    - It then sends the request `"hi"` with `max_tokens` 1 until the server returns HTTP 200. In chat mode, the request goes to `/v1/chat/completions` with a `messages` body. With `endpoint.chat: false`, it goes to `/v1/completions` with a `prompt` body.
    - At the time limit, the `TimeoutError` holds the last error. For an HTTP error, this is the status and the server body.
-   - After readiness, it sends `GET /version` and writes the server vLLM version to `environment.json`.
+   - After readiness, it sends `GET /version`, `GET /v1/models`, and `GET /metrics`. It writes the server vLLM version, the model identity, and the server limits to `environment.json`.
 4. It starts the GPU monitor.
 5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, mixed load, prefill scaling, prefix cache probes, FLOP analysis, tool calling, speculative decoding comparison.
-6. It stops the GPU monitor and the managed server, and writes `summary.json`.
+6. It reads the end memory point. It stops the GPU monitor and the managed server, and writes `summary.json`.
 
 The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency and mixed load benchmarks.
 
@@ -251,8 +251,8 @@ The estimator reads all dimensions from the config. It supports full attention, 
 - One machine: the results in this repo come from one DGX Spark. `environment.json` records no CPU, OS, or host memory data.
 - Client-side timing: TTFT and the rates use the client wall clock. They include HTTP and network time.
 - Small samples: the default repeats are 10 or 5. The decode and reasoning benchmarks send one request per setting. The runner has no seed option and no run-level repeats.
-- No model revision: `resolved_server.json` records the server command, which names the model repository. `environment.json` records the GPU, driver, CUDA, torch, and vLLM versions. No file records a model revision or a weight checksum.
+- Model revision: `model.revision` and `model.fingerprint` in `environment.json` come from the runner's own Hugging Face cache. A server in a container with another cache, or a model path that the runner cannot see, gives `null`. A local folder has no revision, and its fingerprint uses the file sizes, not the weight data.
 - Version source: `environment.json` reads the torch and vLLM versions from the Python that runs `core_runner.py`. A managed server from another environment can use other versions. From era E3, `vllm_server_version` holds the version that the server reports. Use it for the server version.
-- External mode: the runner writes no `resolved_server.json` and no `vllm.log`. The run dir does not record the server settings.
+- External mode: the runner writes no `resolved_server.json` and no `vllm.log`. Of the server settings, the run dir records only the `server_limits` that the server reports.
 - Token estimates: reasoning token counts use tiktoken `cl100k_base`, not the model tokenizer.
 - FLOP analysis: it supports Qwen3.5-family models only (Gated DeltaNet and full attention, with a MoE or a dense FFN).

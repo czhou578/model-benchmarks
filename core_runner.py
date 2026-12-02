@@ -61,6 +61,7 @@ from harness.client import ModelClient
 from harness.environment import collect_environment
 from harness.paths import ROOT, repo_relative
 from harness.provenance import fetch_server_version, harness_provenance
+from harness.run_setup import memory_change, memory_point, server_setup
 from harness.telemetry import GpuMonitor, decode_energy_summary
 from vllm_server import VllmServer
 
@@ -569,8 +570,8 @@ def main():
     shutil.copy2(model_config_path, run_dir / "model_config.yml")
 
     env = collect_environment()
-    # Set after readiness: the vLLM version that the server reports.
-    env["vllm_server_version"] = None
+    # Set after readiness: the vLLM version, the model, and the limits that the server reports.
+    env.update(vllm_server_version=None, model=None, server_limits=None)
     save_json(run_dir / "environment.json", env)
     print(f"[core_runner] environment: {env.get('gpu_name')}, torch={env.get('torch_version')}, vllm={env.get('vllm_version')}")
 
@@ -593,6 +594,7 @@ def main():
         "server_mode": server_mode,
         "status": "running",
         "harness": harness_provenance(),
+        "memory": memory_change(memory_point(), None),
     }
     if cfg.get("run_label"):
         summary["run_label"] = str(cfg["run_label"])
@@ -619,6 +621,8 @@ def main():
         env["vllm_server_version"] = fetch_server_version(
             run.client.base_url, getattr(run.client, "headers", None)
         )
+        env.update(server_setup(run.client.base_url, getattr(run.client, "headers", None),
+                                getattr(run.client, "model_name", None), run.server.command if run.server else None))
         save_json(run_dir / "environment.json", env)
         print(f"[core_runner] server reports vllm={env['vllm_server_version']}")
 
@@ -632,6 +636,8 @@ def main():
         summary["error"] = f"{type(exc).__name__}: {exc}"
         raise
     finally:
+        # The end point comes before the server stops, so the loaded model still counts.
+        summary["memory"] = memory_change(summary["memory"]["start"], memory_point())
         if run.monitor is not None:
             print("[core_runner] stopping GPU monitor")
             summary["gpu"] = run.monitor.stop()
