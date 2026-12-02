@@ -47,6 +47,7 @@ The steps below follow `main()` and `run_benchmarks()` in `core_runner.py`.
 | 7b | Prefix cache probes | `step_prefix_cache` | `prefix_cache.py` | no `--skip-prefix-cache` | `prefix_cache.json` |
 | 8 | FLOP analysis | `step_flops` | `architecture_flops/` | no `--skip-flops` | `flops_analysis.json` |
 | 9 | Tool calling | `step_tool_calling` | `tool_calling/` | no `--skip-tool-calling` | `tool_calling.json` |
+| 9b | Answer quality | `step_quality` | `quality.py` | no `--skip-quality` | `quality.json` |
 | 10 | Spec comparison | `step_spec_comparison` | `decode.py` | `--compare-spec` | `spec_comparison.json` and five more files |
 
 The next table gives the default parameters in the code. A model config can change most of them. [model-config.md](model-config.md) lists the keys. Prompt lengths are in tokens.
@@ -64,6 +65,7 @@ The next table gives the default parameters in the code. A model config can chan
 | 7b | Document text with a new tag, exactly 8192, 32768 tokens | 1 | 1 warm-up, then 3 repetitions of cold, warm, and edit per length | new for each repetition, shared by its three requests | none |
 | 8 | No timed requests. Estimates at 512, 2048, 8192, 32768 tokens | – | – | – | – |
 | 9 | The task prompts of `datasets/tool_calling_tasks.yaml` (85 tasks) | 4096 | 1 per task | new for each request | 0.5 s between tasks |
+| 9b | The first 300 GSM8K test problems | 2048, one retry at 8192 after a cut answer | 1 per problem, `quality_concurrency` at the same time | none | none |
 | 10 | As decode (4) | As decode (4) | 1 per length, for each of two servers | new for each request | none |
 
 - The Qwen3.8-27B config sets 16 requests per concurrency level, six reasoning prompts, and `context_lengths` of 32768 and 65536.
@@ -78,6 +80,7 @@ The next table gives the default parameters in the code. A model config can chan
 
 - An unhandled error in a step stops the run. The `finally` block then writes `summary.json` with `status: failed`.
 - Tool calling is the exception. `step_tool_calling` catches the error and prints `[core_runner] warning: tool-calling benchmark failed: ...`. The summary gets `tool_calling: {status: failed, error: ...}`. The run dir gets no `tool_calling.json`, and the next step runs.
+- Answer quality does the same (`quality: {status: failed, error: ...}`). A failed set or request does not stop the step.
 - A failed tool-calling request, for example a timeout, does not raise an error. The task counts as failed, and `failure_modes` counts the cause.
 - Deep context records a failed length with `status: oom` or `request_error` and goes on to the next length.
 - TTFT breakdown and prefill scaling skip all later lengths after an out-of-memory error (`skipped_after_oom`). Prefill scaling also skips them after a lost connection.

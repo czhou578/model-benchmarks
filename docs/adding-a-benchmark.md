@@ -19,12 +19,13 @@ The runner runs the benchmarks in the order of this table. The function `run_ben
 | Prefix cache probes | `run_prefix_cache` in `benchmarks/prefix_cache.py` | `prefix_cache.json` | `prefix_cache`, status and medians per length | `--skip-prefix-cache` |
 | FLOP analysis | `run_flops_analysis` in `benchmarks/architecture_flops/analysis.py` | `flops_analysis.json` | `flops_analysis`, status and model label | `--skip-flops` |
 | Tool calling | `run_tool_calling_benchmark` in `benchmarks/tool_calling/runner.py` | `tool_calling.json` | `tool_calling`, scores only | `--skip-tool-calling` |
+| Answer quality | `run_quality` in `benchmarks/quality.py` | `quality.json` | `quality`, the counts of each set | `--skip-quality` |
 | Speculative decoding comparison | `compare_spec_decode_results` and `compare_spec_class_results` in `benchmarks/decode.py` | `spec_enabled.json`, `spec_disabled.json`, `spec_enabled_classes.json`, `spec_disabled_classes.json`, `spec_comparison.json` | `spec_comparison`, full copy | runs only with `--compare-spec`; `--skip-decode-classes` removes the class part |
 | Sandbox | `run_sandbox` in `benchmarks/sandbox.py` | `sandbox.json`, `sandbox/point/` | `sandbox`, rates of each set | runs only with `--sandbox` or `--only-sandbox` |
 
 Other command-line options: `--model` (required), `--server-mode`, `--results-dir`, and `--compare-spec`. [model-config.md](model-config.md) and [methodology.md](methodology.md) describe them.
 
-An unhandled error in a benchmark stops the run. The runner then writes `summary.json` with `status: failed` and the `error` text. The tool-calling benchmark is the exception. The runner catches its error, prints a warning, and continues.
+An unhandled error in a benchmark stops the run. The runner then writes `summary.json` with `status: failed` and the `error` text. The tool-calling and answer quality benchmarks are the exceptions. The runner catches their error, prints a warning, and continues.
 
 ## How the runner wires a benchmark
 

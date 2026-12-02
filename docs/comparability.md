@@ -81,6 +81,8 @@ The decode benchmark per prompt class (`decode_classes.json`) adds no era. It ch
 
 The prefix cache probes (`prefix_cache.json`) add no era. They change no existing metric. Their results compare only within one `benchmark_version`.
 
+The answer quality step (`quality.json`) adds no era and does not change `SCHEMA_VERSION`. Its results compare only within one `benchmark_version`.
+
 The sandbox step ([sandbox.md](sandbox.md)) adds no era. Its results compare only within one `benchmark_version`
 of `sandbox.json`, one agent-eval commit, one version of each task set, and one set of limits and agents.
 
