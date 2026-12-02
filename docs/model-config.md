@@ -107,6 +107,9 @@ The runner does not validate keys. It ignores an unknown key, so a misspelled ke
 | `concurrency_temperature` | float | 0.0 | no | Sampling temperature. | concurrency |
 | `prefill_target_lengths` | list of int, tokens | `[512, 2048, 8192]` | no | Exact prompt lengths. | prefill scaling |
 | `prefill_repetitions` | int | 5 | no | Measured requests per length, after one warm-up request. | prefill scaling |
+| `prefix_cache_lengths` | list of int, tokens | `[8192, 32768]` | no | Exact prompt lengths of the probes. | prefix cache probes |
+| `prefix_cache_repetitions` | int | 3 | no | Repetitions per length. Each repetition sends a cold, a warm, and an edited request. | prefix cache probes |
+| `prefix_cache_edit_position` | float | 0.875 | no | Relative position of the edited sentence, above 0 and below 1. | prefix cache probes |
 | `flop_analysis_lengths` | list of int, tokens | `[512, 2048, 8192, 32768]` | no | Sequence lengths for the decode and prefill estimates. | FLOP analysis |
 | `architecture_config_path` | path | none | no | A Hugging Face `config.json` file or its folder. A relative path starts at the folder of the model config. | FLOP analysis |
 | `local_model_path`, `model_path`, `model_id` | string | none | no | Model reference for the architecture lookup. The first key that is set wins. | FLOP analysis |

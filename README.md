@@ -15,6 +15,7 @@ A run executes the benchmarks below in sequence. Each benchmark writes one file 
 | Reasoning | `reasoning.json` | Thinking tokens and answer tokens per prompt | tokens |
 | Concurrency | `concurrency.json` | Aggregate throughput at 1 to 16 parallel requests | tokens/s |
 | Prefill scaling | `prefill_scaling.json` | Effective and engine prefill throughput per prompt length | tokens/s |
+| Prefix cache probes | `prefix_cache.json` | TTFT of a cold, a warm, and an edited prompt, and the cached share | s, ratio |
 | FLOP analysis | `flops_analysis.json` | Estimated FLOPs per decode token and per prefill | FLOPs |
 | Tool calling | `tool_calling.json` | Tasks passed (of 85) and composite score (0 to 6) | count, score |
 | Spec comparison | `spec_comparison.json` | Decode speed with speculative decoding on and off | tokens/s, % |
@@ -94,6 +95,7 @@ The harness sends vLLM request fields such as `cache_salt`. Another server can i
 | `--skip-latency`, `--skip-ttft`, `--skip-decode` | Skip the latency sweep, the TTFT breakdown, or decode speed. |
 | `--skip-decode-classes` | Skip the decode speed for each prompt class. |
 | `--skip-reasoning`, `--skip-concurrency`, `--skip-prefill` | Skip reasoning, concurrency, or prefill scaling. |
+| `--skip-prefix-cache` | Skip the prefix cache probes. |
 | `--skip-deep-context`, `--skip-flops`, `--skip-tool-calling` | Skip deep context, the FLOP analysis, or tool calling. |
 | `--server-mode {managed,external}` | Override `server.mode` from the model config. |
 | `--compare-spec` | Restart vLLM with and without `speculative_config`, then compare decode speed. |

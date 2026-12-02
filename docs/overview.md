@@ -26,7 +26,7 @@ The steps below follow `main()` and `run_benchmarks()` in `core_runner.py`.
    2. It sends the prompt `"hi"` with `max_tokens` 1 until the server returns HTTP 200.
    - The time limit is `server.startup_timeout_s`, else `ready_timeout_s`, else 600 s. The wait between two probes is `ready_poll_s` (default 3 s).
    - In managed mode, the run stops when the vLLM process exits. The error holds the last 30 lines of `vllm.log`.
-   - The `"hi"` request is the only warm-up of the run. Only prefill scaling adds its own warm-up requests.
+   - The `"hi"` request is the only warm-up of the run. Only prefill scaling and the prefix cache probes add their own warm-up requests.
    - After readiness, `fetch_server_version()` in `harness/provenance.py` sends `GET /version`. The runner writes the result to `environment.json` as `vllm_server_version`. A failed request gives `null` and does not stop the run.
 5. **Start the GPU monitor.** `GpuMonitor` in `harness/telemetry.py` calls `nvidia-smi` in a background thread every `monitor_interval_s` (default 1 s). The samples thus do not include the first model load.
 
@@ -44,6 +44,7 @@ The steps below follow `main()` and `run_benchmarks()` in `core_runner.py`.
 | 5 | Reasoning | `step_reasoning` | `reasoning.py` | no `--skip-reasoning` | `reasoning.json` |
 | 6 | Concurrency | `step_concurrency` | `concurrency.py` | no `--skip-concurrency` | `concurrency.json` |
 | 7 | Prefill scaling | `step_prefill` | `prefill.py` | no `--skip-prefill` | `prefill_scaling.json` |
+| 7b | Prefix cache probes | `step_prefix_cache` | `prefix_cache.py` | no `--skip-prefix-cache` | `prefix_cache.json` |
 | 8 | FLOP analysis | `step_flops` | `architecture_flops/` | no `--skip-flops` | `flops_analysis.json` |
 | 9 | Tool calling | `step_tool_calling` | `tool_calling/` | no `--skip-tool-calling` | `tool_calling.json` |
 | 10 | Spec comparison | `step_spec_comparison` | `decode.py` | `--compare-spec` | `spec_comparison.json` and five more files |
@@ -60,6 +61,7 @@ The next table gives the default parameters in the code. A model config can chan
 | 5 | Two built-in prompts | 4096 | 1 per prompt | new for each request | none |
 | 6 | A distinct prompt of 256 tokens for each request | 256 | 5 per level, at 1, 2, 4, 8, and 16 workers | new for each request, when the server accepts `cache_salt` | none |
 | 7 | Document text, exactly 512, 2048, 8192 tokens | 1 | 1 warm-up, then 5 per length | new for each request | 5 s idle baseline (`idle_baseline_s`) before the step, 0.5 s between requests |
+| 7b | Document text with a new tag, exactly 8192, 32768 tokens | 1 | 1 warm-up, then 3 repetitions of cold, warm, and edit per length | new for each repetition, shared by its three requests | none |
 | 8 | No timed requests. Estimates at 512, 2048, 8192, 32768 tokens | – | – | – | – |
 | 9 | The task prompts of `datasets/tool_calling_tasks.yaml` (85 tasks) | 4096 | 1 per task | new for each request | 0.5 s between tasks |
 | 10 | As decode (4) | As decode (4) | 1 per length, for each of two servers | new for each request | none |

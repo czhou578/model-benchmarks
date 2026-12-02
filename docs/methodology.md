@@ -12,10 +12,10 @@ This page tells how `core_runner.py` takes each measurement. [results-schema.md]
    - At the time limit, the `TimeoutError` holds the last error. For an HTTP error, this is the status and the server body.
    - After readiness, it sends `GET /version` and writes the server vLLM version to `environment.json`.
 4. It starts the GPU monitor.
-5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, prefill scaling, FLOP analysis, tool calling, speculative decoding comparison.
+5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, prefill scaling, prefix cache probes, FLOP analysis, tool calling, speculative decoding comparison.
 6. It stops the GPU monitor and the managed server, and writes `summary.json`.
 
-The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill benchmark sends warm-up requests of its own. All benchmarks send one request at a time, except the concurrency benchmark.
+The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill and prefix cache benchmarks send warm-up requests of their own. All benchmarks send one request at a time, except the concurrency benchmark.
 
 ## Client-side TTFT
 
@@ -39,6 +39,7 @@ Most of these values have no model config key. The table names the key where one
 | Reasoning | `reasoning_prompts` | `reasoning_max_tokens` (4096) | 1 | new UUID per request | none |
 | Concurrency | `build_distinct_prompts`: a distinct prompt per request, calibrated to 256 tokens | `concurrency_max_tokens` | `concurrency_requests_per_level` | new UUID per request, when the server accepts `cache_salt` | none |
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
+| Prefix cache probes | document text with a new tag, calibrated to the exact length | 1 | `prefix_cache_repetitions` × 3 | new UUID per repetition, shared by its cold, warm, and edit requests | one warm-up request per length |
 | Tool calling | the task prompts | `tool_calling_max_tokens` | `tool_calling_repeats` (default 1) | new UUID per request | 0.5 s pause between tasks |
 
 All requests use temperature 0, except the concurrency requests, which use `concurrency_temperature`.
@@ -86,6 +87,18 @@ All requests use temperature 0, except the concurrency requests, which use `conc
 - `window_energy_per_input_token_wh` divides the window energy by the input tokens of the warm-up request and of all successful repetitions.
 - The GPU window of a length opens after `prepare_exact_prompt`. So the window energy and `duration_s` do not include the `/tokenize` requests of the calibration. In old runs, the window opened before the calibration.
 - `server_cache_settings.prefix_caching` records the prefix-caching flag of the managed server command. The value is `null` when the command has no flag or the server is external.
+
+## Prefix cache probes
+
+- An agent loop sends its full history again on each turn. The other benchmarks miss the prefix cache on purpose. This benchmark measures the cache hits.
+- Each repetition gets a new text: a new tag (`Probe <hex>.`) and document text, calibrated to the exact length. The tag makes the first block unique, so a cold request hits no block of an earlier request. This also holds with a text salt, because the client appends the text salt at the end.
+- Each repetition sends three requests with one new salt and `max_tokens` 1. The cold request sends the text. The warm request sends the same text. The edit request sends the text with the word order of one sentence reversed.
+- The edited sentence is the first sentence after `edit_position` × the text length. The default 0.875 matches a reference case: a prompt of 8K tokens with one line changed at 7K.
+- Two `/tokenize` requests give the first changed token and the token count change (`edit_token_delta`). vLLM can reuse the full blocks before the first changed token. `expected_cached_share` is that share.
+- The benchmark reads `enable_prefix_caching` and `block_size` from `/metrics`. When the cache is off, it sends no probe and writes `status: prefix_cache_off`.
+- vLLM reports `cached_tokens` only with `--enable-prompt-tokens-details`. Without it, every length gets `status: no_cached_tokens`, and the cached shares are 0. The TTFT values and the speed-ups stay valid, so read the cache effect from them.
+- A cold request with `cached_tokens` above 0 gives `status: cold_cache_hit`. Then the cold TTFT is not a cold value.
+- After an out-of-memory error or a lost connection, the benchmark skips all later lengths in the list.
 
 ## Decode per prompt class
 
