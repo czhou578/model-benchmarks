@@ -69,3 +69,21 @@ def test_window_summary_uses_the_idle_samples_as_baseline() -> None:
     assert result["idle_base_power_w"] == 5.0
     # 40 J - 5 W x 2 s = 30 J above idle.
     assert result["energy_above_idle_wh"] == pytest.approx(30.0 / 3600, abs=1e-6)
+    # The samples hold no temperature, so the temperature fields are None.
+    assert result["gpu_temp_peak_c"] is None
+    assert result["sys_temp_peak_zone"] is None
+
+
+def test_window_summary_gives_the_temperatures_of_the_window_samples() -> None:
+    window = [
+        {"t": 101.0, "gpu_power_w": 20.0, "gpu_temp_c": 60.0, "sys_temp_c": 70.0,
+         "sys_temp_zone": "acpitz"},
+        {"t": 103.0, "gpu_power_w": 20.0, "gpu_temp_c": None, "sys_temp_c": None,
+         "sys_temp_zone": None},
+    ]
+
+    result = _window_summary(window, [], SAMPLES, 101.0, 103.0)
+
+    assert result["gpu_temp_avg_c"] == result["gpu_temp_peak_c"] == 60.0
+    assert result["sys_temp_avg_c"] == result["sys_temp_peak_c"] == 70.0
+    assert result["sys_temp_peak_zone"] == "acpitz"

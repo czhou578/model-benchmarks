@@ -179,6 +179,19 @@ def test_only_the_decode_window_energy_per_token_is_shown(tmp_path: Path) -> Non
     assert dashboard.collect_run(run_dir)["gpu"]["decode_energy_per_token_wh"] == 0.0009
 
 
+def test_gpu_temperature_reaches_the_page_data(tmp_path: Path) -> None:
+    run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=False, memory=False)
+    assert dashboard.collect_run(run_dir)["gpu"]["sys_temp_peak_c"] is None  # a run before the temperature samples
+
+    summary = json.loads((run_dir / "summary.json").read_text())
+    summary["gpu"].update({"gpu_temp_avg_c": 55.5, "gpu_temp_peak_c": 61.0, "sys_temp_avg_c": 70.2, "sys_temp_peak_c": 88.4})
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+    gpu = dashboard.collect_run(run_dir)["gpu"]
+    assert (gpu["gpu_temp_avg_c"], gpu["gpu_temp_peak_c"], gpu["sys_temp_avg_c"], gpu["sys_temp_peak_c"]) == (55.5, 61.0, 70.2, 88.4)
+    assert gpu["power_avg_w"] == 30.0
+    assert 'id: "temperature"' in dashboard.render(dashboard.build_payload(tmp_path), fragment=False)
+
+
 def test_cli_writes_the_collected_data(tmp_path: Path) -> None:
     _two_runs(tmp_path / "results")
     out = tmp_path / "data.json"

@@ -191,3 +191,30 @@
       };
     },
   });
+  CHARTS.push({
+    order: 91,
+    id: "temperature", title: "Peak temperature",
+    sub: "Highest temperature of the hottest thermal zone during the run. A value near the thermal limit of the system can mean a throttled run.",
+    when: function (runs) { return runs.some(function (r) { return r.gpu && isNum(r.gpu.sys_temp_peak_c); }); },
+    draw: function (plot, runs, width) {
+      var rs = runs.filter(function (r) { return r.gpu && isNum(r.gpu.sys_temp_peak_c); });
+      var deg = function (v) { return isNum(v) ? fmt(v, 1) + " °C" : "–"; };
+      var ok = hbar(plot, {
+        width: width, fmt: deg, aria: "Peak temperature by run",
+        rows: rs.map(function (r) {
+          var g = r.gpu;
+          return { label: r.label, color: r.color, value: g.sys_temp_peak_c, tip: [
+            { color: r.color, value: deg(g.sys_temp_peak_c), label: "hottest zone, peak" },
+            { value: deg(g.sys_temp_avg_c), label: "hottest zone, mean" },
+            { value: deg(g.gpu_temp_peak_c), label: "GPU, peak" },
+            { value: deg(g.gpu_temp_avg_c), label: "GPU, mean" },
+          ] };
+        }),
+      });
+      return {
+        ok: ok, legendKind: "rect", runs: rs,
+        cols: ["Run", "Zone peak", "Zone mean", "GPU peak", "GPU mean"],
+        rows: rs.map(function (r) { var g = r.gpu; return { run: r, cells: [deg(g.sys_temp_peak_c), deg(g.sys_temp_avg_c), deg(g.gpu_temp_peak_c), deg(g.gpu_temp_avg_c)] }; }),
+      };
+    },
+  });

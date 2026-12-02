@@ -475,6 +475,11 @@ def collect_run(run_dir: Path) -> dict[str, Any] | None:
             "power_peak_w": gpu.get("gpu_power_peak_w"),
             "util_avg_pct": gpu.get("gpu_util_avg_pct"),
             "energy_wh": gpu.get("energy_wh"),
+            # Runs before the temperature samples have no temperature fields.
+            "gpu_temp_peak_c": gpu.get("gpu_temp_peak_c"),
+            "gpu_temp_avg_c": gpu.get("gpu_temp_avg_c"),
+            "sys_temp_peak_c": gpu.get("sys_temp_peak_c"),
+            "sys_temp_avg_c": gpu.get("sys_temp_avg_c"),
             # Old runs store `energy_per_token_wh`: whole-run energy over decode
             # tokens only. That value is many times too high, so skip it.
             "decode_energy_per_token_wh": (summary.get("decode_energy") or {}).get(
