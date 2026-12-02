@@ -261,3 +261,48 @@ def test_prefill_scaling_rate_with_hidden_first_token(monkeypatch):
     row = result["per_length"]["512"]["per_request"][0]
     assert row["client_ttft_s"] == pytest.approx(0.3)
     assert row["effective_prefill_tps"] == pytest.approx(512 / 0.3, rel=1e-3)
+
+
+def _thinking_stream(answer_events: int) -> list[str]:
+    """Two reasoning events, then *answer_events* answer events of two tokens each, with per-chunk usage."""
+    lines = [_sse({"choices": [{"delta": {"reasoning": "t"}}], "usage": {"completion_tokens": n}}) for n in (1, 2)]
+    lines += [_sse({"choices": [{"delta": {"content": "a"}}], "usage": {"completion_tokens": 3 + 2 * i}})
+              for i in range(answer_events)]
+    lines += [_sse({"choices": [{"delta": {}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 4, "completion_tokens": 1 + 2 * answer_events}}), "data: [DONE]"]
+    return lines
+
+
+def test_answer_window_starts_at_the_first_answer_event(monkeypatch):
+    _patch_timed_post(monkeypatch, _thinking_stream(answer_events=4))
+
+    gen = ModelClient("http://127.0.0.1:8000", "m").generate("hi", continuous_usage=True)
+
+    # Lines 3 to 6 are the answer events. The window runs from line 3 to line 6.
+    assert (gen.ttft_s, gen.answer_start_s, gen.answer_window_s) == pytest.approx((0.1, 0.3, 0.3))
+    # The cumulative count is 3 at the window start and 9 at the last event.
+    assert (gen.answer_window_tokens, gen.output_tokens, gen.finish_reason) == (6, 9, "stop")
+
+
+def test_client_stops_the_stream_after_the_answer_tokens(monkeypatch):
+    captured: list[dict] = []
+    _patch_post(monkeypatch, _thinking_stream(answer_events=10), captured)
+
+    gen = ModelClient("http://127.0.0.1:8000", "m").generate("hi", max_tokens=99, stop_after_answer_tokens=4)
+
+    assert captured[0]["stream_options"] == {"include_usage": True, "continuous_usage_stats": True}
+    # The stop comes at the third answer event: 7 - 3 = 4 tokens after the window start.
+    assert (gen.answer_window_tokens, gen.output_tokens, gen.finish_reason) == (4, 7, "client_stop")
+    assert gen.answer_text == "aaa" and gen.reasoning_text == "tt"
+
+
+def test_no_answer_window_without_answer_text_or_per_chunk_usage(monkeypatch):
+    _patch_post(monkeypatch, _stream_with_metrics(), [])
+    gen = ModelClient("http://127.0.0.1:8000", "m").generate("hi", stop_after_answer_tokens=1)
+    # The stream has an answer event but no per-chunk usage: no token count, and no stop.
+    assert gen.answer_start_s is not None and gen.answer_window_tokens is None and gen.finish_reason is None
+
+    only_reasoning = [_sse({"choices": [{"delta": {"reasoning": "t"}}], "usage": {"completion_tokens": 1}}), "data: [DONE]"]
+    _patch_post(monkeypatch, only_reasoning, [])
+    gen = ModelClient("http://127.0.0.1:8000", "m").generate("hi", stop_after_answer_tokens=1)
+    assert (gen.answer_start_s, gen.answer_window_s, gen.answer_window_tokens) == (None, None, None)

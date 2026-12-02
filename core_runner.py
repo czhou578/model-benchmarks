@@ -202,12 +202,20 @@ def step_decode(run: Run) -> None:
     run.record("decode", results)
 
 
+def decode_class_params(cfg: dict) -> dict[str, int]:
+    """Return the arguments of ``run_decode_classes`` from the model config."""
+    return {
+        "answer_tokens": int(cfg.get("decode_class_answer_tokens", 256)),
+        "reasoning_max_tokens": int(cfg.get("decode_class_reasoning_max_tokens", 4096)),
+        "repeats": int(cfg.get("decode_class_repeats", 1)),
+    }
+
+
 def step_decode_classes(run: Run) -> None:
     assert run.client is not None
-    max_tokens = int(run.cfg.get("decode_class_max_tokens", 256))
-    repeats = int(run.cfg.get("decode_class_repeats", 1))
-    print(f"[core_runner] decode speed per prompt class (max_tokens={max_tokens}, repeats={repeats})")
-    result = run_decode_classes(run.client, max_tokens=max_tokens, repeats=repeats)
+    params = decode_class_params(run.cfg)
+    print(f"[core_runner] decode speed per prompt class ({params})")
+    result = run_decode_classes(run.client, **params)
     run.record("decode_classes", result, summary_entry=decode_classes_summary(result))
 
 
@@ -385,10 +393,7 @@ def step_spec_comparison(run: Run) -> None:
     run.server.stop()
     run.server.save_metadata(run.run_dir / "resolved_server.json")
     run.server = None
-    class_cfg = None if getattr(run.args, "skip_decode_classes", False) else {
-        "max_tokens": int(run.cfg.get("decode_class_max_tokens", 256)),
-        "repeats": int(run.cfg.get("decode_class_repeats", 1)),
-    }
+    class_cfg = None if getattr(run.args, "skip_decode_classes", False) else decode_class_params(run.cfg)
     class_results: dict[str, Any] = {}
     class_errors: dict[str, str] = {}
 

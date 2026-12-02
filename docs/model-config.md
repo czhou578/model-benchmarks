@@ -96,8 +96,9 @@ The runner does not validate keys. It ignores an unknown key, so a misspelled ke
 | `ttft_prompt_lengths` | list of int, tokens | `[128, 512, 2048, 8192, 32768]` | no | Exact prompt lengths. | TTFT breakdown |
 | `ttft_repetitions` | int | 10 | no | Requests per prompt length. | TTFT breakdown |
 | `decode_lengths` | list of int, tokens | `[512, 1024, 2048]` | no | `max_tokens` values. | decode, `--compare-spec` |
-| `decode_class_max_tokens` | int, tokens | 256 | no | `max_tokens` of each request. | decode per prompt class |
-| `decode_class_repeats` | int | 1 | no | Requests per prompt. Each class has three prompts. | decode per prompt class |
+| `decode_class_answer_tokens` | int, tokens | 256 | no | Answer tokens that the benchmark measures in each request. The client then stops the stream. | decode per prompt class, `--compare-spec` |
+| `decode_class_reasoning_max_tokens` | int, tokens | 4096 | no | Tokens that a thinking model can use before its answer. The request `max_tokens` is the sum of the two keys. | decode per prompt class, `--compare-spec` |
+| `decode_class_repeats` | int | 1 | no | Requests per prompt. Each class has three prompts. | decode per prompt class, `--compare-spec` |
 | `reasoning_prompts` | list of strings | two built-in prompts | no | Prompts. | reasoning |
 | `reasoning_max_tokens` | int | 4096 | no | `max_tokens` of each request. 1024 cut the longest Qwen3.8 and Qwen3.6 prompts before the answer. | reasoning |
 | `concurrency_levels` | list of int | `[1, 2, 4, 8, 16]` | no | Parallel workers at each level. | concurrency |

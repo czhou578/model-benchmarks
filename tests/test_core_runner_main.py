@@ -138,14 +138,14 @@ def test_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):
 def test_decode_classes_keys_and_short_summary(tmp_path, monkeypatch):
     seen: dict = {}
     _, run_dir, summary = _run_main(tmp_path, monkeypatch, seen=seen)
-    assert seen["decode_classes"] == {"max_tokens": 256, "repeats": 1}
+    assert seen["decode_classes"] == {"answer_tokens": 256, "reasoning_max_tokens": 4096, "repeats": 1}
     assert summary["decode_classes"]["per_class"]["code"] == {"n_success": 1}
     assert "per_request" in json.loads((run_dir / "decode_classes.json").read_text())["per_class"]["code"]
 
     (tmp_path / "custom").mkdir()
-    extra = {"decode_class_max_tokens": 128, "decode_class_repeats": 3}
+    extra = {"decode_class_answer_tokens": 128, "decode_class_reasoning_max_tokens": 512, "decode_class_repeats": 3}
     _run_main(tmp_path / "custom", monkeypatch, extra_cfg=extra, seen=seen)
-    assert seen["decode_classes"] == {"max_tokens": 128, "repeats": 3}
+    assert seen["decode_classes"] == {"answer_tokens": 128, "reasoning_max_tokens": 512, "repeats": 3}
 
 
 def test_new_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):

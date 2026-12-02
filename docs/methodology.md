@@ -35,7 +35,7 @@ Most of these values have no model config key. The table names the key where one
 | Deep context | `build_prompt_of_length(n)` | `deep_context_output_tokens` (default 64) | `context_repeats` | new UUID per request | none |
 | TTFT breakdown | document text, calibrated to the exact length | 1 | `ttft_repetitions` | new UUID per request | 0.5 s pause between requests |
 | Decode | `build_prompt_of_length(128)` | each `decode_lengths` value | 1 | new UUID per request | none |
-| Decode per prompt class | three fixed prompts per class in `benchmarks/decode_classes.py` | `decode_class_max_tokens` (256) | `decode_class_repeats` (1) per prompt | new UUID per request | none |
+| Decode per prompt class | three fixed prompts per class in `benchmarks/decode_classes.py` | `decode_class_reasoning_max_tokens` (4096) + `decode_class_answer_tokens` (256); the client stops after the answer tokens | `decode_class_repeats` (1) per prompt | new UUID per request | none |
 | Reasoning | `reasoning_prompts` | `reasoning_max_tokens` (4096) | 1 | new UUID per request | none |
 | Concurrency | `build_distinct_prompts`: a distinct prompt per request, calibrated to 256 tokens | `concurrency_max_tokens` | `concurrency_requests_per_level` | new UUID per request, when the server accepts `cache_salt` | none |
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
@@ -92,14 +92,25 @@ All requests use temperature 0, except the concurrency requests, which use `conc
 With speculative decoding, the decode rate depends on the output content. Code and math get more accepted draft tokens than chat. The decode benchmark uses one creative-writing prompt, so it shows only one point of this range.
 
 - The benchmark has five classes: prose, code, JSON, math, and chat. Each class has three fixed, short prompts. Each prompt asks for at least 256 tokens of its class.
-- The benchmark sends one request at a time, with temperature 0. The rate of a request is `output_tokens / (total time − TTFT)`, the formula of `tok_per_sec_avg` in the decode benchmark.
+- The benchmark sends one request at a time, with temperature 0.
+- The rate covers the answer text only. The answer window starts at the first stream event with answer text (`delta.content`). It ends at the last event with text. Reasoning text (`delta.reasoning`) comes before the window.
+- The rate of a request is the tokens that arrive after the window start, divided by the length of the window. The token counts come from the per-chunk usage of the server (`continuous_usage_stats`). The tokens of the first answer event are not in the count, because their decode time is before the window.
+- The client closes the stream when `decode_class_answer_tokens` tokens arrived in the window. vLLM then stops the request. `finish_reason` is then `client_stop`. So a thinking model and a model without thinking give the same number of answer tokens.
+- The request `max_tokens` is `decode_class_reasoning_max_tokens` + `decode_class_answer_tokens`. A model that uses all of these tokens for reasoning text gives no rate. Such a request is not a successful request.
 - The class rate is the median rate of the successful requests of the class. The class range is the lowest and the highest class rate.
 - A failed request gets an `error` entry, and the benchmark goes on to the next request. A class without a successful request has no median and is not part of the range.
 - These fixed values (temperature 0, 256 tokens, three prompts per class, the median) follow the per-class decode report of the DGPP inference engine.
 
-Limit: a thinking model, for example Qwen3.8, can spend all 256 tokens on reasoning text. The class rate then measures reasoning text, not the class content. The client has no switch that turns off thinking for this benchmark. Read `reasoning_share` before you compare classes. A value near 1 means that the request has almost no answer text. The token counts come from `count_tokens`, so the share is an estimate.
+Limits:
 
-The reasoning split reads `delta.reasoning`, else the think tags. It does not use the marker phrases of the decode benchmark, because math answers contain phrases such as "first,".
+- A server without per-chunk usage gives no exact token count and no client stop. The window tokens are then a `count_tokens` estimate of the answer text, and `answer_window_exact` is `false`. The stream then runs to its end.
+- A server without a reasoning parser sends the thinking text as answer text, between think tags. The window then starts at the first thinking token, and `window_scope` is `all_text`. The rate then also covers reasoning text.
+- An answer can stop before `decode_class_answer_tokens`. Read `answer_window_tokens` before you compare classes. A short window gives a less stable rate.
+- A thinking model makes the step longer, because each request also decodes the reasoning text.
+
+`reasoning_tokens`, `answer_tokens`, and `reasoning_share` are `count_tokens` estimates of the two texts. They show how much of the stream was reasoning text. The split reads `delta.reasoning`, else the think tags. It does not use the marker phrases of the decode benchmark, because math answers contain phrases such as "first,".
+
+`benchmark_version` 1 measured all output tokens of a 256-token request. For a thinking model, that was the rate of reasoning text. Do not compare version 1 with version 2.
 
 ## Concurrency
 
@@ -133,7 +144,7 @@ In steps 2 and 3, the runner also runs the per-class decode benchmark (`run_deco
 
 - `speedup` is the enabled median divided by the disabled median.
 - The speed-up depends on the output content. So one prompt shows only one point of the range.
-- The keys `decode_class_max_tokens` (default 256) and `decode_class_repeats` (default 1) apply.
+- The keys `decode_class_answer_tokens`, `decode_class_reasoning_max_tokens`, and `decode_class_repeats` apply. The medians are rates of the answer text.
 - `--skip-decode-classes` removes the class part. `spec_comparison.json` then has no `by_class` key.
 - If the class run of a variant fails, the runner records `by_class.status: failed` and the error. The length comparison continues.
 
