@@ -199,19 +199,25 @@ Each entry is keyed by the requested output length. `spec_enabled.json` and `spe
 
 ## decode_classes.json
 
-`run_decode_classes` in `benchmarks/decode_classes.py` writes this file. A successful request is a request with a `tok_per_sec` value.
+`run_decode_classes` in `benchmarks/decode_classes.py` writes this file. A successful request is a request with a `tok_per_sec` value. All rates cover the answer window only. [methodology.md](methodology.md#decode-per-prompt-class) defines the window.
 
 | Field | Unit | Meaning |
 |---|---|---|
-| `config` | | `benchmark_version` (1), `max_tokens` and `repeats` (the two `decode_class_*` keys), `temperature` (0.0), `classes` in run order, `prompts_per_class` (3), and `start_time`, `end_time` (ISO 8601, UTC). |
+| `config` | | `benchmark_version` (2), `answer_tokens`, `reasoning_max_tokens`, and `repeats` (the three `decode_class_*` keys), `temperature` (0.0), `classes` in run order, `prompts_per_class` (3), and `start_time`, `end_time` (ISO 8601, UTC). |
 | `per_class.<class>.n_requests`, `n_success` | count | All requests of the class, and the successful requests. |
 | `per_class.<class>.tok_per_sec_median`, `tok_per_sec_min`, `tok_per_sec_max` | tokens/s | Median, minimum, and maximum `tok_per_sec` of the successful requests. `null` when the class has no successful request. |
 | `per_class.<class>.ttft_median_s`, `reasoning_share_median` | s, ratio | Median client TTFT and median `reasoning_share` of the successful requests. |
+| `per_class.<class>.answer_window_tokens_median` | tokens | Median `answer_window_tokens` of the successful requests. |
 | `per_class.<class>.per_request[]` | | One entry per request, in the order prompt, then repeat. |
 | `per_request[].prompt_index`, `repeat` | | Index of the prompt in the class (0 to 2), and index of the repeat. |
-| `per_request[].output_tokens`, `finish_reason` | tokens | `usage.completion_tokens` with reasoning tokens, and the stream `finish_reason`. |
+| `per_request[].output_tokens`, `finish_reason` | tokens | `usage.completion_tokens` with reasoning tokens, and the stream `finish_reason`. After a client stop, the count is the usage of the last chunk, and `finish_reason` is `client_stop`. |
 | `per_request[].ttft_s`, `decode_time_s` | s | Client TTFT, and total request time − TTFT. |
-| `per_request[].tok_per_sec` | tokens/s | `output_tokens / decode_time_s`, as `tok_per_sec_avg` in `decode.json`. `null` for 0 output tokens. |
+| `per_request[].answer_start_s` | s | Time from the request start to the first event with answer text. `null` when the stream has no answer text. |
+| `per_request[].answer_window_s` | s | Time from the first answer event to the last event with text. |
+| `per_request[].answer_window_tokens` | tokens | Tokens that arrived after the first answer event. |
+| `per_request[].answer_window_exact` | bool | `true`: the count comes from the per-chunk usage of the server. `false`: it is a `count_tokens` estimate of the answer text. |
+| `per_request[].window_scope` | | `answer`, or `all_text` when the thinking text is in the answer text between think tags. |
+| `per_request[].tok_per_sec` | tokens/s | `answer_window_tokens / answer_window_s`. `null` when the request has no answer text or no token in the window. |
 | `per_request[].reasoning_tokens`, `answer_tokens` | tokens, estimated | `count_tokens` of the reasoning text and of the answer text. `split_method` is `reasoning_parser`, `tags`, or `none`, as in `reasoning.json`. |
 | `per_request[].reasoning_share` | ratio | `reasoning_tokens / (reasoning_tokens + answer_tokens)`. |
 | `per_request[].output_text_preview` | | First 128 characters of the output. |
@@ -335,7 +341,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 | `delta.<length>.tok_s_improvement_pct` | % | (enabled − disabled) / disabled × 100 of `tok_per_sec_avg`. |
 | `delta.<length>.ttft_change_pct` | % | The same formula for `ttft_s`. |
 | `by_class.status` | | `completed`, or `failed` when the class run of a variant failed. No `by_class` key with `--skip-decode-classes` or in old runs. |
-| `by_class.config` | | `max_tokens` and `repeats` of the class runs. |
+| `by_class.config` | | `answer_tokens`, `reasoning_max_tokens`, and `repeats` of the class runs. |
 | `by_class.errors` | | Only when `failed`: the error text for each failed variant (`spec_enabled`, `spec_disabled`). |
 | `by_class.per_class.<class>.spec_enabled_tok_per_sec_median`, `spec_disabled_tok_per_sec_median` | tokens/s | `tok_per_sec_median` of the class in each variant. `null` when the class has no successful request or no entry. |
 | `by_class.per_class.<class>.speedup` | ratio | enabled / disabled of the two medians, 3 decimals. `null` when a median is `null`. |

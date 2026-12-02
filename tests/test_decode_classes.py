@@ -15,7 +15,7 @@ BASE = {"prose": 60.0, "code": 90.0, "json": 70.0, "math": 88.0, "chat": 55.0}
 
 
 class _Client:
-    """Return 256 tokens after a TTFT of 0.5 s, at the rate of the prompt class."""
+    """Think for 0.5 s after a TTFT of 0.5 s, then answer with 256 tokens at the rate of the prompt class."""
 
     def __init__(self, fail: set[tuple[str, int]] | None = None, tokens: int = 256, **fields: Any) -> None:
         self.fail, self.tokens, self.fields = fail or set(), tokens, fields
@@ -26,9 +26,11 @@ class _Client:
         name, index = next((c, p.index(prompt)) for c, p in PROMPTS.items() if prompt in p)
         if (name, index) in self.fail:
             raise ConnectionError("server gone")
-        fields = {"output_text": "x y z", "answer_text": "x y z", **self.fields}
-        return GenerationResult(prompt_tokens=20, ttft_s=0.5, total_time_s=0.5 + 256 / (BASE[name] + index),
-                                output_tokens=self.tokens, finish_reason="length", **fields)
+        window_s = 256 / (BASE[name] + index)
+        fields = {"output_text": "x y z", "answer_text": "x y z", "answer_start_s": 1.0,
+                  "answer_window_s": window_s, "answer_window_tokens": self.tokens, **self.fields}
+        return GenerationResult(prompt_tokens=20, ttft_s=0.5, total_time_s=1.0 + window_s,
+                                output_tokens=self.tokens + 50, finish_reason="client_stop", **fields)
 
 
 def test_prompts_are_three_distinct_short_prompts_per_class():
@@ -39,22 +41,29 @@ def test_prompts_are_three_distinct_short_prompts_per_class():
 
 def test_result_follows_the_contract():
     client = _Client()
-    result = run_decode_classes(client, max_tokens=256, repeats=2)
+    result = run_decode_classes(client, answer_tokens=256, repeats=2, reasoning_max_tokens=1000)
 
     config = result["config"]
-    assert config["benchmark_version"] == 1 and config["classes"] == list(CLASSES)
-    assert (config["max_tokens"], config["repeats"], config["temperature"], config["prompts_per_class"]) == (256, 2, 0.0, 3)
+    assert config["benchmark_version"] == 2 and config["classes"] == list(CLASSES)
+    assert (config["answer_tokens"], config["reasoning_max_tokens"]) == (256, 1000)
+    assert (config["repeats"], config["temperature"], config["prompts_per_class"]) == (2, 0.0, 3)
     assert config["start_time"] <= config["end_time"]
     assert len(client.calls) == 30 and len({c["cache_salt"] for c in client.calls}) == 30
-    assert all(c["temperature"] == 0.0 and c["max_tokens"] == 256 for c in client.calls)
+    # The request limit leaves room for the reasoning. The client stops after 256 answer tokens.
+    assert all(c["temperature"] == 0.0 and c["max_tokens"] == 1256 for c in client.calls)
+    assert all(c["stop_after_answer_tokens"] == 256 for c in client.calls)
 
     code = result["per_class"]["code"]
     assert (code["n_requests"], code["n_success"], code["ttft_median_s"]) == (6, 6, 0.5)
     assert (code["tok_per_sec_median"], code["tok_per_sec_min"], code["tok_per_sec_max"]) == pytest.approx((91, 90, 92))
     first = code["per_request"][0]
     assert {k: first[k] for k in ("prompt_index", "repeat", "output_tokens", "finish_reason", "ttft_s")} == {
-        "prompt_index": 0, "repeat": 0, "output_tokens": 256, "finish_reason": "length", "ttft_s": 0.5}
-    assert (first["decode_time_s"], first["tok_per_sec"]) == pytest.approx((256 / 90, 90.0), abs=1e-3)
+        "prompt_index": 0, "repeat": 0, "output_tokens": 306, "finish_reason": "client_stop", "ttft_s": 0.5}
+    # The rate uses the answer window only, not the 0.5 s of reasoning before it.
+    assert (first["decode_time_s"], first["tok_per_sec"]) == pytest.approx((0.5 + 256 / 90, 90.0), abs=1e-3)
+    assert (first["answer_start_s"], first["answer_window_s"]) == pytest.approx((1.0, 256 / 90), abs=1e-3)
+    assert (first["answer_window_tokens"], first["answer_window_exact"], first["window_scope"]) == (256, True, "answer")
+    assert code["answer_window_tokens_median"] == 256
     assert [(r["prompt_index"], r["repeat"]) for r in code["per_request"][:3]] == [(0, 0), (0, 1), (1, 0)]
     assert result["class_range"] == {"tok_per_sec_min": pytest.approx(56.0), "tok_per_sec_max": pytest.approx(91.0),
                                      "slowest_class": "chat", "fastest_class": "code"}
@@ -83,6 +92,21 @@ def test_no_successful_request_gives_an_empty_range():
                                          "slowest_class": None, "fastest_class": None}
 
 
+def test_request_without_answer_text_has_no_rate():
+    # The model spends its whole token limit on reasoning text.
+    no_answer = {"answer_text": "", "answer_start_s": None, "answer_window_s": None, "answer_window_tokens": None}
+    entry = run_decode_classes(_Client(reasoning_text="think", **no_answer))["per_class"]["code"]
+    first = entry["per_request"][0]
+    assert (first["tok_per_sec"], first["answer_window_tokens"], first["answer_start_s"]) == (None, None, None)
+    assert (entry["n_requests"], entry["n_success"], entry["tok_per_sec_median"]) == (3, 0, None)
+
+
+def test_window_tokens_are_an_estimate_without_per_chunk_usage():
+    fields = {"answer_window_tokens": None, "answer_window_s": 2.0, "answer_text": "one two three four"}
+    first = run_decode_classes(_Client(**fields))["per_class"]["code"]["per_request"][0]
+    assert (first["answer_window_tokens"], first["answer_window_exact"], first["tok_per_sec"]) == (4, False, 2.0)
+
+
 @pytest.mark.parametrize(("fields", "method", "share"), [
     ({"reasoning_text": "let me think about it", "answer_text": "", "output_text": "let me think"}, "reasoning_parser", 1.0),
     ({"output_text": "<think>plan the proof</think>So n^2."}, "tags", None),
@@ -93,6 +117,7 @@ def test_reasoning_tokens_are_recorded(fields, method, share):
     entry = run_decode_classes(_Client(**fields))["per_class"]["math"]
     first = entry["per_request"][0]
     assert first["split_method"] == method
+    assert first["window_scope"] == ("all_text" if method == "tags" else "answer")
     assert (first["reasoning_tokens"] > 0) is (method != "none")
     if share is not None:
         assert first["reasoning_share"] == entry["reasoning_share_median"] == share

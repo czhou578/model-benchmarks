@@ -73,7 +73,7 @@ def test_disabled_variant_has_no_spec_flag(tmp_path, monkeypatch):
 
 def _classes(medians: dict[str, float | None]) -> dict:
     """Return a result of run_decode_classes with the given medians."""
-    return {"config": {"max_tokens": 256}, "per_class": {
+    return {"config": {"answer_tokens": 256}, "per_class": {
         name: {"n_success": 3 if tps else 0, "tok_per_sec_median": tps,
                "per_request": [{"prompt_index": 0, "tok_per_sec": tps}]}
         for name, tps in medians.items()}}
@@ -125,7 +125,7 @@ def _run_step(tmp_path, monkeypatch, args: argparse.Namespace, fail_label: str |
                         lambda client, lengths: {"512": {"tok_per_sec_avg": 40.0, "ttft_s": 0.1}})
     monkeypatch.setattr(core_runner, "run_decode_classes", fake_classes)
     cfg = {"speculative_config": {"method": "mtp"}, "decode_lengths": [512],
-           "decode_class_max_tokens": 128, "decode_class_repeats": 2}
+           "decode_class_answer_tokens": 128, "decode_class_repeats": 2}
     run = core_runner.Run(cfg=cfg, args=args, run_dir=tmp_path,
                           summary={"server_mode": "managed"}, server=_FakeServer(BASE))
     core_runner.step_spec_comparison(run)
@@ -136,7 +136,7 @@ def test_step_runs_classes_once_per_variant_on_the_same_server(tmp_path, monkeyp
     run, servers, calls = _run_step(tmp_path, monkeypatch, argparse.Namespace())
     assert len(servers) == 2
     assert [server for server, _ in calls] == servers
-    assert all(kwargs == {"max_tokens": 128, "repeats": 2} for _, kwargs in calls)
+    assert all(kwargs == {"answer_tokens": 128, "reasoning_max_tokens": 4096, "repeats": 2} for _, kwargs in calls)
     for name in ("spec_enabled", "spec_disabled", "spec_comparison", "spec_enabled_classes",
                  "spec_disabled_classes"):
         assert (tmp_path / f"{name}.json").exists()
@@ -145,7 +145,7 @@ def test_step_runs_classes_once_per_variant_on_the_same_server(tmp_path, monkeyp
     assert summary["delta"]["512"] == {"tok_s_improvement_pct": 0.0, "ttft_change_pct": 0.0}
     by_class = summary["by_class"]
     assert by_class["status"] == "completed"
-    assert by_class["config"] == {"max_tokens": 128, "repeats": 2}
+    assert by_class["config"] == {"answer_tokens": 128, "reasoning_max_tokens": 4096, "repeats": 2}
     assert by_class["per_class"]["code"]["speedup"] == 2.0
     assert "per_request" not in json.dumps(by_class)
     saved = json.loads((tmp_path / "spec_comparison.json").read_text())
@@ -165,7 +165,7 @@ def test_failed_class_run_keeps_the_length_comparison(tmp_path, monkeypatch):
     assert len(calls) == 2
     summary = run.summary["spec_comparison"]
     assert summary["delta"]["512"]["tok_s_improvement_pct"] == 0.0
-    assert summary["by_class"] == {"status": "failed", "config": {"max_tokens": 128, "repeats": 2},
+    assert summary["by_class"] == {"status": "failed", "config": {"answer_tokens": 128, "reasoning_max_tokens": 4096, "repeats": 2},
                                    "errors": {"spec_enabled": "RuntimeError: server died"}}
     assert not (tmp_path / "spec_enabled_classes.json").exists()
     assert (tmp_path / "spec_disabled_classes.json").exists()

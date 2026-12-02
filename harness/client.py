@@ -55,6 +55,14 @@ class GenerationResult:
     post_queue_time_s: float | None = None
     generation_time_s: float | None = None
     server_metrics: dict[str, Any] | None = None
+    # The answer window: from the first event with answer text to the last
+    # text event. Reasoning text (``delta.reasoning``) is not answer text.
+    # ``answer_start_s`` is the time from the request start to the window
+    # start. ``answer_window_tokens`` counts the tokens that arrived after
+    # the window start. It needs per-chunk usage, else it stays None.
+    answer_start_s: float | None = None
+    answer_window_s: float | None = None
+    answer_window_tokens: int | None = None
 
 
 def _parse_server_metrics(metrics: dict[str, Any] | None) -> dict[str, Any]:
@@ -118,11 +126,17 @@ def stream_generation(
     headers: dict[str, str],
     payload: dict,
     chat: bool,
+    stop_after_answer_tokens: int | None = None,
 ) -> GenerationResult:
     """Send one streaming request and return the result.
 
     *chat* selects the stream format: ``delta`` fields for chat completions,
     ``text`` for completions. Raises ``ServerHTTPError`` on an HTTP error status.
+
+    With *stop_after_answer_tokens*, the client closes the stream when that
+    many tokens arrived after the first answer event. The server then stops
+    the request. ``finish_reason`` is then ``client_stop``. The stop needs
+    per-chunk usage. Without it, the stream runs to its end.
     """
     start = time.time()
     first_token_time = None
@@ -144,6 +158,9 @@ def stream_generation(
 
     reasoning_chunks: list[str] = []
     answer_chunks: list[str] = []
+    # Time and cumulative token count of the first answer event.
+    answer_start_time: float | None = None
+    answer_start_tokens: int | None = None
     with requests.post(
         url, headers=headers, json=payload, stream=True, timeout=300
     ) as resp:
@@ -197,6 +214,8 @@ def stream_generation(
                     per_token_gaps.append(now - last_event_time)
                 last_event_time = now
                 event_token_counts.append((obj.get("usage") or {}).get("completion_tokens"))
+                if content_text and answer_start_time is None:
+                    answer_start_time, answer_start_tokens = now, event_token_counts[-1]
             elif (
                 first_token_time is None
                 and usage_token_time is None
@@ -210,6 +229,16 @@ def stream_generation(
             if content_text:
                 answer_chunks.append(content_text)
                 chunks.append(content_text)
+
+            if (
+                has_text
+                and stop_after_answer_tokens is not None
+                and answer_start_tokens is not None
+                and event_token_counts[-1] is not None
+                and event_token_counts[-1] - answer_start_tokens >= stop_after_answer_tokens
+            ):
+                finish_reason = "client_stop"
+                break
 
     end = time.time()
     if first_token_time is None:
@@ -227,6 +256,9 @@ def stream_generation(
     if event_token_counts and None not in event_token_counts:
         counts = cast("list[int]", event_token_counts)
         token_deltas = [int(b) - int(a) for a, b in itertools.pairwise(counts)]
+    answer_window_tokens: int | None = None
+    if answer_start_tokens is not None and event_token_counts[-1] is not None:
+        answer_window_tokens = event_token_counts[-1] - answer_start_tokens
 
     return GenerationResult(
         prompt_tokens=exact_prompt if exact_prompt is not None else count_tokens(payload.get("prompt", "")),
@@ -248,6 +280,9 @@ def stream_generation(
         post_queue_time_s=parsed_metrics["post_queue_time_s"],
         generation_time_s=parsed_metrics["generation_time_s"],
         server_metrics=server_metrics,
+        answer_start_s=(answer_start_time - start) if answer_start_time is not None else None,
+        answer_window_s=(last_event_time - answer_start_time) if answer_start_time is not None else None,
+        answer_window_tokens=answer_window_tokens,
     )
 
 
@@ -378,6 +413,7 @@ class ModelClient:
         temperature: float = 0.0,
         cache_salt: str | None = None,
         continuous_usage: bool = False,
+        stop_after_answer_tokens: int | None = None,
     ) -> GenerationResult:
         """Send a generation request, optionally isolating it from prefix cache.
 
@@ -385,6 +421,10 @@ class ModelClient:
         ``stream_options.continuous_usage_stats``. vLLM then adds the
         cumulative ``usage`` to each chunk, and the result holds
         ``per_event_token_deltas``. Other requests stay the same.
+
+        With *stop_after_answer_tokens*, the client closes the stream after
+        that many answer tokens (see ``stream_generation``). The request then
+        always asks for the per-chunk usage.
 
         If *cache_salt* is given the request carries it as a top-level
         ``cache_salt`` field so vLLM's prefix cache cannot reuse KV blocks.
@@ -400,7 +440,7 @@ class ModelClient:
             "stream": True,
             "stream_options": {"include_usage": True},
         }
-        if continuous_usage:
+        if continuous_usage or stop_after_answer_tokens is not None:
             options["stream_options"] = {"include_usage": True, "continuous_usage_stats": True}
 
         # vLLM ignores unknown fields such as ``extra_body``, so the salt
@@ -409,7 +449,8 @@ class ModelClient:
         if cache_salt is not None and mode is not False:
             url, payload = self._request_target(prompt)
             try:
-                result = self._execute_request(url, {**payload, **options, "cache_salt": cache_salt})
+                result = self._execute_request(
+                    url, {**payload, **options, "cache_salt": cache_salt}, stop_after_answer_tokens)
             except ServerHTTPError as e:
                 if mode is True or e.status_code != 400 or "cache_salt" not in e.body:
                     raise
@@ -420,7 +461,7 @@ class ModelClient:
 
         salt = f" salt={cache_salt}" if cache_salt is not None else ""
         url, payload = self._request_target(prompt + salt)
-        return self._execute_request(url, {**payload, **options})
+        return self._execute_request(url, {**payload, **options}, stop_after_answer_tokens)
 
     def preflight_cache_salt(self) -> bool | None:
         """Test whether the server supports the ``cache_salt`` field.
@@ -447,7 +488,9 @@ class ModelClient:
             self.cache_salt_supported = resp.status_code == 200
         return resp.status_code == 200
 
-    def _execute_request(self, url: str, payload: dict) -> GenerationResult:
+    def _execute_request(self, url: str, payload: dict,
+                         stop_after_answer_tokens: int | None = None) -> GenerationResult:
         """Send one streaming request. Raises ``ServerHTTPError`` on an HTTP error status."""
-        return stream_generation(url, self.headers, payload, chat=self.chat)
+        return stream_generation(url, self.headers, payload, chat=self.chat,
+                                 stop_after_answer_tokens=stop_after_answer_tokens)
 
