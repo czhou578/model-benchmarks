@@ -15,6 +15,59 @@ from typing import Any
 from harness.environment import run_command
 from harness.paths import repo_relative
 
+THERMAL_DIR = Path("/sys/class/thermal")
+# Columns added after the first CSV layout. They go after the sorted older
+# columns, so each older column keeps its position in gpu_samples.csv.
+_APPENDED_COLUMNS = ("gpu_temp_c", "sys_temp_c", "sys_temp_zone")
+
+
+def _find_thermal_zones(root: Path) -> list[tuple[str, Path]]:
+    """Return the ``(type, temp file)`` pair of each thermal zone under *root*.
+
+    The zone type does not change, so the monitor reads it one time only.
+    A missing *root* gives an empty list.
+    """
+    zones = []
+    for zone in sorted(root.glob("thermal_zone*")):
+        try:
+            name = (zone / "type").read_text().strip()
+        except OSError:
+            name = zone.name
+        zones.append((name, zone / "temp"))
+    return zones
+
+
+def _hottest_zone(zones: list[tuple[str, Path]]) -> tuple[float | None, str | None]:
+    """Return the temperature (deg C) and the type of the hottest zone.
+
+    The function skips a zone file that it cannot read or parse. With no
+    readable zone, it returns ``(None, None)``.
+    """
+    best: tuple[float, str] | None = None
+    for name, path in zones:
+        try:
+            temp_c = int(path.read_text()) / 1000.0
+        except (OSError, ValueError):
+            continue
+        if best is None or temp_c > best[0]:
+            best = (temp_c, name)
+    return (round(best[0], 1), best[1]) if best else (None, None)
+
+
+def _temp_summary(samples: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the average and peak GPU and hottest-zone temperatures (deg C)."""
+    gpu = [s["gpu_temp_c"] for s in samples if s.get("gpu_temp_c") is not None]
+    sys_rows = [s for s in samples if s.get("sys_temp_c") is not None]
+    sys_temps = [s["sys_temp_c"] for s in sys_rows]
+    peak_row = max(sys_rows, key=lambda s: s["sys_temp_c"]) if sys_rows else {}
+    return {
+        "gpu_temp_avg_c": round(statistics.mean(gpu), 1) if gpu else None,
+        "gpu_temp_peak_c": round(max(gpu), 1) if gpu else None,
+        "sys_temp_avg_c": round(statistics.mean(sys_temps), 1) if sys_temps else None,
+        "sys_temp_peak_c": round(max(sys_temps), 1) if sys_temps else None,
+        "sys_temp_peak_zone": peak_row.get("sys_temp_zone"),
+    }
+
 
 def _power_at(points: list[tuple[float, float]], t: float) -> float:
     """Return the power at time ``t`` by linear interpolation.
@@ -102,8 +155,8 @@ def _window_summary(
             to interpolate the power at the window edges.
         t_start, t_end: Unix times of the window start and the window stop.
 
-    Returns a dict with avg/peak power, utilization, memory, energy (Wh),
-    and incremental energy above idle.
+    Returns a dict with avg/peak power, utilization, memory, temperature,
+    energy (Wh), and incremental energy above idle.
     """
     if not samples:
         return {}
@@ -143,20 +196,25 @@ def _window_summary(
     if idle_base is not None:
         result["idle_base_power_w"] = idle_base
         result["energy_above_idle_wh"] = energy_above_wh
+    result.update(_temp_summary(samples))
     return result
 
 
 class GpuMonitor:
-    """Background thread that samples GPU utilization, memory, and power.
+    """Background thread that samples GPU utilization, memory, power, and temperature.
 
     It waits *interval_s* seconds (default 1) after each nvidia-smi call.
+    Each sample also holds the hottest thermal zone from sysfs (*thermal_dir*).
     """
 
-    FIELDS = "utilization.gpu,utilization.memory,memory.used,memory.total,power.draw"
+    FIELDS = "utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,temperature.gpu"
     # Keys that map to the CSV fields above
-    KEYS = ("gpu_util_pct", "gpu_mem_util_pct", "gpu_mem_used_mib", "gpu_mem_total_mib", "gpu_power_w")
+    KEYS = (
+        "gpu_util_pct", "gpu_mem_util_pct", "gpu_mem_used_mib", "gpu_mem_total_mib", "gpu_power_w",
+        "gpu_temp_c",
+    )
 
-    def __init__(self, out_dir: Path, interval_s: float = 1.0):
+    def __init__(self, out_dir: Path, interval_s: float = 1.0, thermal_dir: Path = THERMAL_DIR):
         self.out_dir = out_dir
         self.interval_s = interval_s
         self._stop = threading.Event()
@@ -168,6 +226,7 @@ class GpuMonitor:
         self._window_starts: dict[str, float] = {}
         self._idle_samples: list[dict[str, Any]] = []
         self._column_mismatch_warned = False
+        self._thermal_zones = _find_thermal_zones(thermal_dir)
 
     def _parse_row(self, out: str) -> dict[str, Any]:
         """Parse one nvidia-smi CSV line into a row dict.
@@ -203,6 +262,7 @@ class GpuMonitor:
             if out:
                 parsed = self._parse_row(out)
                 row.update(parsed)
+        row["sys_temp_c"], row["sys_temp_zone"] = _hottest_zone(self._thermal_zones)
         return row
 
     def _loop(self):
@@ -254,7 +314,9 @@ class GpuMonitor:
 
         csv_path = self.out_dir / "gpu_samples.csv"
         if self.samples:
-            keys = sorted({k for row in self.samples for k in row})
+            present = {k for row in self.samples for k in row}
+            keys = sorted(present - set(_APPENDED_COLUMNS))
+            keys += [k for k in _APPENDED_COLUMNS if k in present]
             with open(csv_path, "w", newline="") as f:
                 writer = csv.DictWriter(f, fieldnames=keys)
                 writer.writeheader()
@@ -280,5 +342,6 @@ class GpuMonitor:
         if energy_wh is not None:
             summary["duration_s"] = round(self.samples[-1]["t"] - self.samples[0]["t"], 2)
             summary["energy_wh"] = round(energy_wh, 4)
+        summary.update(_temp_summary(self.samples))
         return summary
 

@@ -10,6 +10,13 @@ The published results come from an NVIDIA DGX Spark. This page lists the facts a
 
 The vLLM server, the harness, and the operating system use the same memory pool. A KV cache pool that is too large can leave too little memory for the host.
 
+## Temperature
+
+- `nvidia-smi` reports `temperature.gpu` on the GB10, for example 43 °C at idle.
+- `/sys/class/thermal` has seven zones. All seven have the type `acpitz`. Thus `sys_temp_zone` does not tell which part of the system is hottest.
+- On 2026-12-02 at idle, the zones read 42.1 °C to 45.8 °C.
+- Other users of the same hardware report 65 °C to 70 °C in the hottest zone at idle, and a thermal stop at 94 °C.
+
 ## vLLM environment
 
 Install vLLM in its own virtual environment. The model config in `models/` targets vLLM 0.33.0 in a venv at `~/venvs/vllm033`. This path is only an example. Use your own path in the commands below.

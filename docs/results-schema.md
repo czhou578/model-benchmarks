@@ -103,6 +103,9 @@ GPU data (`GpuMonitor.stop` for the whole run, `_window_summary` for one window)
 | `gpu_mem_util_avg_pct`, `gpu_mem_util_peak_pct` | % | nvidia-smi `utilization.memory`. |
 | `gpu_mem_used_avg_mib`, `gpu_mem_used_peak_mib` | MiB | nvidia-smi `memory.used`. `null` on the GB10, which reports `[N/A]`. |
 | `gpu_power_avg_w`, `gpu_power_peak_w` | W | nvidia-smi `power.draw`. |
+| `gpu_temp_avg_c`, `gpu_temp_peak_c` | °C | nvidia-smi `temperature.gpu`. |
+| `sys_temp_avg_c`, `sys_temp_peak_c` | °C | Temperature of the hottest thermal zone in `/sys/class/thermal`. The monitor finds the hottest zone again in each sample. |
+| `sys_temp_peak_zone` | | `type` of the hottest zone in the sample with `sys_temp_peak_c`. |
 | `energy_wh` | Wh | Power integrated over the sample timestamps (`gpu_energy_wh`). See [methodology.md](methodology.md#gpu-samples). |
 | `idle_base_power_w` | W | Window only, after an idle baseline. Mean power of the idle samples. |
 | `energy_above_idle_wh` | Wh | Window only. `energy_wh` − `idle_base_power_w` × `duration_s`. It can be negative. |
@@ -314,7 +317,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 
 | File | Columns or content |
 |---|---|
-| `gpu_samples.csv` | `gpu_mem_total_mib`, `gpu_mem_used_mib`, `gpu_mem_util_pct`, `gpu_power_w`, `gpu_util_pct`, `t` (Unix time, s). One row per sample. The memory columns are empty on the GB10. |
+| `gpu_samples.csv` | `gpu_mem_total_mib`, `gpu_mem_used_mib`, `gpu_mem_util_pct`, `gpu_power_w`, `gpu_util_pct`, `t` (Unix time, s), then `gpu_temp_c` (°C), `sys_temp_c` (°C), `sys_temp_zone`. One row per sample. The memory columns are empty on the GB10. The temperature columns come last, so the older columns keep their positions. |
 | `memory_samples.csv` | `elapsed_s`, `timestamp`, `mem_total_gib`, `mem_available_gib`, `mem_used_gib` (total − available), `swap_used_gib`. From `/proc/meminfo`. |
 | `memory_guard.json` | `floor_gib`, `warn_gib`, `interval_s`, `start_available_gib`, `min_available_gib`, `stopped_for_memory`, `return_code`. |
 | `vllm.log`, `vllm_spec_*.log` | stdout and stderr of the vLLM process. |
@@ -323,6 +326,8 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 ## Fields in old runs
 
 Old run dirs differ from this page. [comparability.md](comparability.md) names the eras E0 to E5 and tells which metrics you can compare.
+
+- Runs before the temperature change have no `gpu_temp_*` and `sys_temp_*` fields, and no temperature columns in `gpu_samples.csv`.
 
 E0 runs (July 2026):
 
