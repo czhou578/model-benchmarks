@@ -158,3 +158,33 @@ def compare_spec_class_results(spec_results: dict[str, Any],
         },
     }
 
+
+def compare_class_transcripts(spec_results: dict[str, Any], no_spec_results: dict[str, Any]) -> dict[str, Any]:
+    """Compare the output text of each request of the two variants.
+
+    The input is the result of ``run_decode_classes(..., keep_text=True)`` for
+    each variant. The client stops each stream after a number of answer
+    tokens, so the two texts can end at different places. Two texts are
+    identical when the shorter text is the start of the longer text.
+    """
+    per_class: dict[str, dict[str, int]] = {}
+    differences: list[dict[str, Any]] = []
+    for name, entry in (spec_results.get("per_class") or {}).items():
+        other = {(r.get("prompt_index"), r.get("repeat")): r.get("output_text")
+                 for r in ((no_spec_results.get("per_class") or {}).get(name) or {}).get("per_request", [])}
+        counts = {"compared": 0, "identical": 0}
+        for row in entry.get("per_request", []):
+            a, b = row.get("output_text"), other.get((row.get("prompt_index"), row.get("repeat")))
+            if not a or not b:
+                continue
+            common = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+            counts["compared"] += 1
+            if common == min(len(a), len(b)):
+                counts["identical"] += 1
+            else:
+                differences.append({"class": name, "prompt_index": row.get("prompt_index"), "repeat": row.get("repeat"),
+                                    "common_chars": common, "spec_enabled_chars": len(a), "spec_disabled_chars": len(b)})
+        per_class[name] = counts
+    return {"compared": sum(c["compared"] for c in per_class.values()),
+            "identical": sum(c["identical"] for c in per_class.values()),
+            "per_class": per_class, "differences": differences}

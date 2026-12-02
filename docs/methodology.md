@@ -171,6 +171,7 @@ In steps 2 and 3, the runner also runs the per-class decode benchmark (`run_deco
 `compare_spec_class_results` then compares `tok_per_sec_median` of each prompt class:
 
 - `speedup` is the enabled median divided by the disabled median.
+- `transcripts` compares the output text of each request in the two variants. At temperature 0, speculative decoding must not change the text. The client stops each stream after a number of answer tokens, so the two texts can end at different places. Thus two texts are identical when the shorter text is the start of the longer text. A difference can come from the draft, or from numeric noise between two server starts.
 - The speed-up depends on the output content. So one prompt shows only one point of the range.
 - The keys `decode_class_answer_tokens`, `decode_class_reasoning_max_tokens`, and `decode_class_repeats` apply. The medians are rates of the answer text.
 - `--skip-decode-classes` removes the class part. `spec_comparison.json` then has no `by_class` key.

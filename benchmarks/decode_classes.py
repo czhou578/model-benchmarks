@@ -102,6 +102,8 @@ def _measure(client: ModelClient, prompt: str, answer_tokens: int, reasoning_max
         "reasoning_share": round(reasoning / (reasoning + answer), 3) if reasoning + answer else None,
         "split_method": method,
         "output_text_preview": gen.output_text[:128],
+        # The full text, for the transcript comparison of --compare-spec. ``without_text`` removes it.
+        "output_text": gen.output_text,
     }
 
 
@@ -140,7 +142,7 @@ def _class_range(per_class: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_decode_classes(client: ModelClient, answer_tokens: int = 256, repeats: int = 1,
-                       reasoning_max_tokens: int = 4096) -> dict[str, Any]:
+                       reasoning_max_tokens: int = 4096, keep_text: bool = False) -> dict[str, Any]:
     """Measure the decode rate of the answer text of each prompt class, one request at a time.
 
     Each prompt runs *repeats* times, with temperature 0 and a new ``cache_salt``.
@@ -170,7 +172,16 @@ def run_decode_classes(client: ModelClient, answer_tokens: int = 256, repeats: i
                 rows.append(row)
         per_class[name] = _class_entry(rows)
     config["end_time"] = datetime.now(timezone.utc).isoformat()
-    return {"config": config, "per_class": per_class, "class_range": _class_range(per_class)}
+    result = {"config": config, "per_class": per_class, "class_range": _class_range(per_class)}
+    return result if keep_text else without_text(result)
+
+
+def without_text(result: dict[str, Any]) -> dict[str, Any]:
+    """Return the result without the full ``output_text`` of each request."""
+    per_class = {name: {**entry, "per_request": [{k: v for k, v in row.items() if k != "output_text"}
+                                                 for row in entry.get("per_request", [])]}
+                 for name, entry in result.get("per_class", {}).items()}
+    return {**result, "per_class": per_class}
 
 
 def summary_entry(result: dict[str, Any]) -> dict[str, Any]:

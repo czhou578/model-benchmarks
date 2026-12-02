@@ -130,6 +130,14 @@ def test_reasoning_tokens_are_recorded(fields, method, share):
         assert first["reasoning_share"] == entry["reasoning_share_median"] == share
 
 
+def test_full_text_is_kept_only_on_request():
+    rows = run_decode_classes(_Client())["per_class"]["code"]["per_request"]
+    assert all("output_text" not in row and row["output_text_preview"] == "x y z" for row in rows)
+    kept = run_decode_classes(_Client(), keep_text=True)
+    assert kept["per_class"]["code"]["per_request"][0]["output_text"] == "x y z"
+    assert "output_text" not in decode_classes.without_text(kept)["per_class"]["code"]["per_request"][0]
+
+
 def test_summary_entry_drops_the_per_request_lists():
     result = run_decode_classes(_Client())
     short = decode_classes.summary_entry(result)
