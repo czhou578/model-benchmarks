@@ -74,7 +74,7 @@ The modules in `benchmarks/` import from `harness/` and from other modules in `b
 
 | Source | What `dashboard.py` reads |
 |---|---|
-| `summary.json` | `model`, `status`, `error`, `latency`, `deep_context`, `ttft_breakdown`, `decode`, `concurrency`, `reasoning`, `tool_calling`, `spec_comparison`, `gpu`, `decode_energy` |
+| `summary.json` | `model`, `status`, `error`, `latency`, `deep_context`, `ttft_breakdown`, `decode`, `decode_classes`, `concurrency`, `reasoning`, `tool_calling`, `spec_comparison`, `gpu`, `decode_energy` |
 | `environment.json` | `gpu_name`, `vllm_version`, `torch_version`, `driver_version` |
 | `resolved_server.json` | `command` |
 | `tool_calling.json` | `category_scores`, `failure_modes` |
