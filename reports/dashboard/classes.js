@@ -33,6 +33,8 @@
                 { value: fmtRange([q("min"), q("max")], function (v) { return fmt(v, 1); }), label: "lowest to highest request" },
                 { value: fmt(q("n_success")) + " of " + fmt(q("n_requests")), label: "requests with a rate" },
                 { value: fmtPct(q("reasoning_share")), label: "reasoning share of the output" },
+                { value: isNum(q("tokens_per_event")) ? fmt(q("tokens_per_event"), 2) : "–", label: "tokens per stream event" },
+                { value: fmtMs(q("event_gap_ms")), label: "gap between stream events" },
               ] };
             }),
           };
