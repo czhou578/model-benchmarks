@@ -213,8 +213,8 @@
       });
       return {
         ok: ok, legendKind: "rect", runs: rs,
-        cols: ["Run", "Zone peak", "Zone mean", "GPU peak", "GPU mean"],
-        rows: rs.map(function (r) { var g = r.gpu; return { run: r, cells: [deg(g.sys_temp_peak_c), deg(g.sys_temp_avg_c), deg(g.gpu_temp_peak_c), deg(g.gpu_temp_avg_c)] }; }),
+        cols: ["Run", "Zone peak", "Zone mean", "GPU peak", "GPU mean", "Busy CPU cores, mean"],
+        rows: rs.map(function (r) { var g = r.gpu; return { run: r, cells: [deg(g.sys_temp_peak_c), deg(g.sys_temp_avg_c), deg(g.gpu_temp_peak_c), deg(g.gpu_temp_avg_c), fmt(g.cpu_busy_cores_avg, 2)] }; }),
       };
     },
   });

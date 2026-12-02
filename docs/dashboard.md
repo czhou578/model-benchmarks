@@ -59,6 +59,9 @@ VS Code forwards the port and opens the page in your browser. Reload the page af
 - A chart for the peak temperature of each run: the hottest thermal zone, with the GPU temperature in the table. It reads the temperature fields of `gpu` in `summary.json`, and it appears when a shown run has them.
 - A Table toggle on each chart. The toggle shows the chart values as a table.
 - A chart for the prefix cache speed-up, from `prefix_cache` in `summary.json`: the cold TTFT divided by the warm TTFT and by the edit TTFT, for each prompt length. Its table gives the three TTFT values and the status. The chart appears when a shown run has a speed-up.
+- A chart for the mixed load step, from `mixed_load` in `summary.json`: the token rate of a decode stream while long prompts arrive, as a share of its rate before. The tooltip gives the two rates, the longest gap of the stream, and the TTFT of the long prompts. The table also gives the TTFT ratio.
+- A chart for the answer quality step, from `quality` in `summary.json`: the share of correct answers of each set at the standard token cap. The table gives the passed count, the answers cut at the cap, and the retries that passed.
+- The tooltip of the chart for the decode speed of each prompt class also gives the tokens per stream event and the gap between events. The table of the peak temperature chart also gives the mean number of busy CPU cores.
 - Run filter chips above the charts. Each chip shows or hides one run.
 
 The memory headroom chart needs `memory_samples.csv` from `memory_guard.py`. See [dgx-spark.md](dgx-spark.md).

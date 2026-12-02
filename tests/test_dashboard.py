@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 import dashboard
 
 
@@ -221,6 +223,40 @@ def test_render_full_page_joins_the_modules() -> None:
     assert html.rstrip().endswith("start();\n})();\n</script>\n\n</body>\n</html>".rstrip())
 
 
+def test_mixed_load_and_quality_rows(tmp_path: Path) -> None:
+    run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=False, memory=False)
+    bare = dashboard.collect_run(run_dir)
+    assert bare["mixed_load"] == [] and bare["quality"] == []  # a run before the two steps
+
+    summary = json.loads((run_dir / "summary.json").read_text())
+    entry = {"status": "ok", "baseline_ttft": {"median_s": 16.78}, "mixed_ttft": {"median_s": 18.27},
+             "ttft_ratio_median": 1.089, "decode_rate_ratio": 0.087,
+             "decode": {"before": {"tok_per_sec": 109.2}, "during": {"tok_per_sec": 8.9}, "max_gap_during_s": 0.4263}}
+    summary["mixed_load"] = {"per_length": {
+        "32768": {"status": "success", "per_arrivals": {"4": entry, "1": {"status": "stream_ended_early"}}},
+        "8192": {"status": "skipped_after_oom"}}}
+    summary["quality"] = {"status": "completed", "sets": {
+        "gsm8k": {"status": "completed", "passed": 292, "total": 300, "at_cap": 4, "retry_completed": 3, "retry_passed": 3},
+        "extraction": {"status": "failed", "error": "ValueError: x"}}}
+    summary["gpu"]["cpu_busy_cores_avg"] = 1.2
+    (run_dir / "summary.json").write_text(json.dumps(summary))
+    run = dashboard.collect_run(run_dir)
+
+    # The rows are in the order of the length and the arrival count. A length without entries gives no row.
+    early, row = run["mixed_load"]
+    assert (early["x"], early["status"], early["rate_ratio"]) == ("32768x1", "stream_ended_early", None)
+    assert (row["x"], row["length"], row["arrivals"], row["rate_ratio"], row["ttft_ratio"]) == ("32768x4", 32768, 4, 0.087, 1.089)
+    assert (row["rate_before"], row["rate_during"], row["max_gap_ms"]) == (109.2, 8.9, 426.3)
+    assert (row["ttft_alone_ms"], row["ttft_mixed_ms"]) == (16780.0, 18270.0)
+    gsm8k, failed = run["quality"]
+    assert (gsm8k["x"], gsm8k["passed"], gsm8k["total"], gsm8k["at_cap"], gsm8k["retry_passed"]) == ("gsm8k", 292, 300, 4, 3)
+    assert gsm8k["pass_rate"] == pytest.approx(292 / 300)
+    assert (failed["x"], failed["status"], failed["pass_rate"]) == ("extraction", "failed", None)
+    assert run["gpu"]["cpu_busy_cores_avg"] == 1.2
+    html = dashboard.render(dashboard.build_payload(tmp_path), fragment=False)
+    assert 'id: "mixed_load"' in html and 'id: "quality"' in html
+
+
 def test_prefix_cache_rows_come_from_the_summary_medians(tmp_path: Path) -> None:
     run_dir = _write_run(tmp_path, "m", "20261202_100000", spec=False, memory=False)
     assert dashboard.collect_run(run_dir)["prefix_cache"] == []  # a run before the step
@@ -345,7 +381,8 @@ def test_collect_decode_classes_and_spec_by_class(tmp_path: Path) -> None:
     # The rows keep the class order of the result. A class without a rate keeps its row.
     assert [row["x"] for row in run["decode_classes"]] == ["prose", "math"]
     assert run["decode_classes"][0] == {"x": "prose", "median": 60.0, "min": 58.0, "max": 63.0,
-                                        "n_success": 3, "n_requests": 3, "reasoning_share": 0.9}
+                                        "n_success": 3, "n_requests": 3, "reasoning_share": 0.9,
+                                        "event_gap_ms": None, "tokens_per_event": None}
     assert run["decode_classes"][1]["median"] is None
     assert run["spec_classes"] == [{"x": "code", "spec": 80.0, "baseline": 40.0, "speedup": 2.0}]
     html = dashboard.render(dashboard.build_payload(tmp_path), fragment=False)

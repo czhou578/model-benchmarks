@@ -45,6 +45,7 @@ JS_MODULES = [
     "lines.js",
     "scores.js",
     "classes.js",
+    "mixed.js",
     "tasks.js",
     "sandbox.js",
 ]
@@ -192,6 +193,8 @@ def decode_class_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
             "n_success": v.get("n_success"),
             "n_requests": v.get("n_requests"),
             "reasoning_share": v.get("reasoning_share_median"),
+            "event_gap_ms": v.get("event_gap_median_ms"),
+            "tokens_per_event": v.get("tokens_per_event_median"),
         }
         for name, v in (result.get("per_class") or {}).items()
     ]
@@ -298,6 +301,46 @@ def tool_calling_info(summary: dict[str, Any], run_dir: Path) -> dict[str, Any] 
         }
         info["failure_modes"] = info["failure_modes"] or detail.get("failure_modes")
     return info
+
+
+def mixed_load_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one row per prompt length and arrival count of the mixed load step."""
+    rows = []
+    for length, entry in by_int_key((summary.get("mixed_load") or {}).get("per_length")):
+        for arrivals, e in by_int_key(entry.get("per_arrivals")):
+            decode = e.get("decode") or {}
+            rows.append({
+                "x": f"{length}x{arrivals}",
+                "length": length,
+                "arrivals": arrivals,
+                "status": e.get("status"),
+                "ttft_alone_ms": ms((e.get("baseline_ttft") or {}).get("median_s")),
+                "ttft_mixed_ms": ms((e.get("mixed_ttft") or {}).get("median_s")),
+                "ttft_ratio": e.get("ttft_ratio_median"),
+                "rate_before": (decode.get("before") or {}).get("tok_per_sec"),
+                "rate_during": (decode.get("during") or {}).get("tok_per_sec"),
+                "rate_ratio": e.get("decode_rate_ratio"),
+                "max_gap_ms": ms(decode.get("max_gap_during_s")),
+            })
+    return rows
+
+
+def quality_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
+    """Return one row per set of the answer quality step. A failed set has no counts."""
+    rows = []
+    for name, v in ((summary.get("quality") or {}).get("sets") or {}).items():
+        total = v.get("total")
+        rows.append({
+            "x": name,
+            "status": v.get("status"),
+            "passed": v.get("passed"),
+            "total": total,
+            "pass_rate": v["passed"] / total if total and v.get("passed") is not None else None,
+            "at_cap": v.get("at_cap"),
+            "retry_completed": v.get("retry_completed"),
+            "retry_passed": v.get("retry_passed"),
+        })
+    return rows
 
 
 def prefix_cache_rows(summary: dict[str, Any]) -> list[dict[str, Any]]:
@@ -480,6 +523,7 @@ def collect_run(run_dir: Path) -> dict[str, Any] | None:
             "gpu_temp_avg_c": gpu.get("gpu_temp_avg_c"),
             "sys_temp_peak_c": gpu.get("sys_temp_peak_c"),
             "sys_temp_avg_c": gpu.get("sys_temp_avg_c"),
+            "cpu_busy_cores_avg": gpu.get("cpu_busy_cores_avg"),
             # Old runs store `energy_per_token_wh`: whole-run energy over decode
             # tokens only. That value is many times too high, so skip it.
             "decode_energy_per_token_wh": (summary.get("decode_energy") or {}).get(
@@ -488,6 +532,8 @@ def collect_run(run_dir: Path) -> dict[str, Any] | None:
         },
         "memory": memory_info(run_dir),
         "prefix_cache": prefix_cache_rows(summary),
+        "mixed_load": mixed_load_rows(summary),
+        "quality": quality_rows(summary),
         # Optional task-level results, written by hand or by a test script.
         "task_eval": load_json(run_dir / "task_eval.json"),
     }
