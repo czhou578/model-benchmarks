@@ -12,6 +12,7 @@ The runner runs the benchmarks in the order of this table. The function `run_ben
 | Deep context | `run_deep_context` in `benchmarks/latency.py` | `deep_context.json` | `deep_context`, full copy | `--skip-deep-context`; runs only when `context_lengths` is set |
 | TTFT breakdown | `benchmarks/ttft_breakdown.py` | `ttft_breakdown.json` | `ttft_breakdown`, full copy | `--skip-ttft` |
 | Decode | `run_decode_speed` in `benchmarks/decode.py` | `decode.json` | `decode`, full copy | `--skip-decode` |
+| Decode per prompt class | `run_decode_classes` in `benchmarks/decode_classes.py` | `decode_classes.json` | `decode_classes`, without the `per_request` lists | `--skip-decode-classes` |
 | Reasoning | `run_reasoning_benchmark` in `benchmarks/reasoning.py` | `reasoning.json` | `reasoning`, full copy | `--skip-reasoning` |
 | Concurrency | `benchmarks/concurrency.py` | `concurrency.json` | `concurrency`, full copy | `--skip-concurrency` |
 | Prefill scaling | `benchmarks/prefill.py` | `prefill_scaling.json` | `prefill_scaling`, status and `n_success` per length | `--skip-prefill` |

@@ -40,6 +40,7 @@ The steps below follow `main()` and `run_benchmarks()` in `core_runner.py`.
 | 2 | Deep context | `step_deep_context` | `latency.py` | `context_lengths` is set and no `--skip-deep-context` | `deep_context.json` |
 | 3 | TTFT breakdown | `step_ttft_breakdown` | `ttft_breakdown.py` | no `--skip-ttft` | `ttft_breakdown.json` |
 | 4 | Decode | `step_decode` | `decode.py` | no `--skip-decode` | `decode.json` |
+| 4b | Decode per prompt class | `step_decode_classes` | `decode_classes.py` | no `--skip-decode-classes` | `decode_classes.json` |
 | 5 | Reasoning | `step_reasoning` | `reasoning.py` | no `--skip-reasoning` | `reasoning.json` |
 | 6 | Concurrency | `step_concurrency` | `concurrency.py` | no `--skip-concurrency` | `concurrency.json` |
 | 7 | Prefill scaling | `step_prefill` | `prefill.py` | no `--skip-prefill` | `prefill_scaling.json` |
@@ -55,6 +56,7 @@ The next table gives the default parameters in the code. A model config can chan
 | 2 | Creative text, the `context_lengths` values (no default) | 64 (`deep_context_output_tokens`) | 5 per length | new for each request | none |
 | 3 | Document text, exactly 128, 512, 2048, 8192, 32768 tokens | 1 | 10 per length | new for each request | 0.5 s between requests |
 | 4 | Creative text, 128 tokens | 512, 1024, 2048 | 1 per `max_tokens` value | new for each request | none |
+| 4b | Three short prompts for each of five classes | 256 | 1 per prompt | new for each request | none |
 | 5 | Two built-in prompts | 4096 | 1 per prompt | new for each request | none |
 | 6 | A distinct prompt of 256 tokens for each request | 256 | 5 per level, at 1, 2, 4, 8, and 16 workers | new for each request, when the server accepts `cache_salt` | none |
 | 7 | Document text, exactly 512, 2048, 8192 tokens | 1 | 1 warm-up, then 5 per length | new for each request | 5 s idle baseline (`idle_baseline_s`) before the step, 0.5 s between requests |

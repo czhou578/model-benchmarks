@@ -14,6 +14,7 @@ import yaml
 import benchmarks.architecture_flops
 import benchmarks.concurrency
 import benchmarks.decode
+import benchmarks.decode_classes
 import benchmarks.latency
 import benchmarks.prefill
 import benchmarks.reasoning
@@ -23,7 +24,7 @@ import core_runner
 from harness.provenance import SCHEMA_VERSION
 
 ALL_STEPS = [
-    "latency", "deep_context", "ttft_breakdown", "decode", "reasoning",
+    "latency", "deep_context", "ttft_breakdown", "decode", "decode_classes", "reasoning",
     "concurrency", "prefill_scaling", "flops_analysis", "tool_calling",
 ]
 
@@ -88,6 +89,8 @@ def _run_main(tmp_path, monkeypatch, *flags, tool_calling_error=None, extra_cfg=
     _patch(monkeypatch, benchmarks.latency, "run_deep_context", fake("deep_context", {}))
     _patch(monkeypatch, benchmarks.ttft_breakdown, "run_ttft_breakdown", fake("ttft_breakdown", {}))
     _patch(monkeypatch, benchmarks.decode, "run_decode_speed", fake("decode", {}))
+    _patch(monkeypatch, benchmarks.decode_classes, "run_decode_classes", fake("decode_classes", {
+        "config": {}, "per_class": {"code": {"n_success": 1, "per_request": [{}]}}, "class_range": {}}))
     _patch(monkeypatch, benchmarks.reasoning, "run_reasoning_benchmark", fake("reasoning", {}))
     _patch(monkeypatch, benchmarks.concurrency, "run_concurrency_test", fake("concurrency", {}))
     _patch(monkeypatch, benchmarks.prefill, "run_prefill_scaling", fake("prefill_scaling", {"per_length": {}}))
@@ -124,11 +127,25 @@ def test_main_runs_all_steps_in_order(tmp_path, monkeypatch):
 
 
 def test_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):
-    flags = ["--skip-latency", "--skip-ttft", "--skip-decode", "--skip-reasoning",
+    flags = ["--skip-latency", "--skip-ttft", "--skip-decode", "--skip-decode-classes", "--skip-reasoning",
              "--skip-concurrency", "--skip-prefill"]
-    calls, _, summary = _run_main(tmp_path, monkeypatch, *flags)
+    calls, run_dir, summary = _run_main(tmp_path, monkeypatch, *flags)
     assert calls == ["deep_context", "flops_analysis", "tool_calling"]
-    assert "latency" not in summary and "decode" not in summary
+    assert "latency" not in summary and "decode" not in summary and "decode_classes" not in summary
+    assert not (run_dir / "decode_classes.json").exists()
+
+
+def test_decode_classes_keys_and_short_summary(tmp_path, monkeypatch):
+    seen: dict = {}
+    _, run_dir, summary = _run_main(tmp_path, monkeypatch, seen=seen)
+    assert seen["decode_classes"] == {"max_tokens": 256, "repeats": 1}
+    assert summary["decode_classes"]["per_class"]["code"] == {"n_success": 1}
+    assert "per_request" in json.loads((run_dir / "decode_classes.json").read_text())["per_class"]["code"]
+
+    (tmp_path / "custom").mkdir()
+    extra = {"decode_class_max_tokens": 128, "decode_class_repeats": 3}
+    _run_main(tmp_path / "custom", monkeypatch, extra_cfg=extra, seen=seen)
+    assert seen["decode_classes"] == {"max_tokens": 128, "repeats": 3}
 
 
 def test_new_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):

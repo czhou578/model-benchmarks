@@ -14,6 +14,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | `deep_context.json` | `run_deep_context` | when `context_lengths` is set |
 | `ttft_breakdown.json` | `run_ttft_breakdown` | without `--skip-ttft` |
 | `decode.json` | `run_decode_speed` | without `--skip-decode` |
+| `decode_classes.json` | `run_decode_classes` | without `--skip-decode-classes` |
 | `reasoning.json` | `run_reasoning_benchmark` | without `--skip-reasoning` |
 | `concurrency.json` | `run_concurrency_test` | without `--skip-concurrency` |
 | `prefill_scaling.json` | `run_prefill_scaling` | without `--skip-prefill` |
@@ -67,6 +68,7 @@ Read these points before you compare numbers.
 | `run_label` | | `run_label` from the model config, as text. It tells the purpose of the run. Present only when the config sets it. |
 | `error` | | Exception type and message. Present only when `status` is `failed`. |
 | `latency`, `deep_context`, `ttft_breakdown`, `decode`, `reasoning`, `concurrency`, `spec_comparison` | | Full copy of the file with the same name. |
+| `decode_classes` | | `decode_classes.json` without the `per_request` list of each class. |
 | `prefill_scaling` | | `status` and `n_success` for each length. |
 | `flops_analysis` | | `status` (from `estimate_status`) and `model` (from `architecture.model`). |
 | `tool_calling` | | `status` (`completed` or `failed`). When `completed`: `composite_score`, `composite_components`, `total_tasks`, `total_correct`, `categories` (names only), `failure_modes`, and `repeats` when `tool_calling_repeats` is above 1. When `failed`: `error` (exception type and message) only. Runs before this field have no `status`. |
@@ -193,6 +195,28 @@ Each entry is keyed by the requested output length. `spec_enabled.json` and `spe
 | `output_text_preview` | | First 512 characters of the output. |
 | `reasoning_tokens`, `answer_tokens` | tokens, estimated | `count_tokens` of the reasoning text and of the answer text. |
 | `reasoning_ratio` | ratio | `reasoning_tokens / answer_tokens`. `null` when there is no answer text. |
+
+## decode_classes.json
+
+`run_decode_classes` in `benchmarks/decode_classes.py` writes this file. A successful request is a request with a `tok_per_sec` value.
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `config` | | `benchmark_version` (1), `max_tokens` and `repeats` (the two `decode_class_*` keys), `temperature` (0.0), `classes` in run order, `prompts_per_class` (3), and `start_time`, `end_time` (ISO 8601, UTC). |
+| `per_class.<class>.n_requests`, `n_success` | count | All requests of the class, and the successful requests. |
+| `per_class.<class>.tok_per_sec_median`, `tok_per_sec_min`, `tok_per_sec_max` | tokens/s | Median, minimum, and maximum `tok_per_sec` of the successful requests. `null` when the class has no successful request. |
+| `per_class.<class>.ttft_median_s`, `reasoning_share_median` | s, ratio | Median client TTFT and median `reasoning_share` of the successful requests. |
+| `per_class.<class>.per_request[]` | | One entry per request, in the order prompt, then repeat. |
+| `per_request[].prompt_index`, `repeat` | | Index of the prompt in the class (0 to 2), and index of the repeat. |
+| `per_request[].output_tokens`, `finish_reason` | tokens | `usage.completion_tokens` with reasoning tokens, and the stream `finish_reason`. |
+| `per_request[].ttft_s`, `decode_time_s` | s | Client TTFT, and total request time − TTFT. |
+| `per_request[].tok_per_sec` | tokens/s | `output_tokens / decode_time_s`, as `tok_per_sec_avg` in `decode.json`. `null` for 0 output tokens. |
+| `per_request[].reasoning_tokens`, `answer_tokens` | tokens, estimated | `count_tokens` of the reasoning text and of the answer text. `split_method` is `reasoning_parser`, `tags`, or `none`, as in `reasoning.json`. |
+| `per_request[].reasoning_share` | ratio | `reasoning_tokens / (reasoning_tokens + answer_tokens)`. |
+| `per_request[].output_text_preview` | | First 128 characters of the output. |
+| `per_request[].error` | | Exception type and message. Present only for a failed request. The rate and time fields are then `null`. |
+| `class_range.tok_per_sec_min`, `tok_per_sec_max` | tokens/s | Lowest and highest `tok_per_sec_median` of the classes. Classes without a median do not count. |
+| `class_range.slowest_class`, `fastest_class` | | The classes of these two medians. `null` when no class has a median. |
 
 ## reasoning.json
 
