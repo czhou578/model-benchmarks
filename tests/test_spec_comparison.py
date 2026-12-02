@@ -6,7 +6,7 @@ import argparse
 import json
 
 import core_runner
-from benchmarks.decode import compare_spec_class_results
+from benchmarks.decode import compare_class_transcripts, compare_spec_class_results
 
 BASE = ["vllm", "serve", "m", "--port", "8000"]
 
@@ -75,8 +75,31 @@ def _classes(medians: dict[str, float | None]) -> dict:
     """Return a result of run_decode_classes with the given medians."""
     return {"config": {"answer_tokens": 256}, "per_class": {
         name: {"n_success": 3 if tps else 0, "tok_per_sec_median": tps,
-               "per_request": [{"prompt_index": 0, "tok_per_sec": tps}]}
+               "per_request": [{"prompt_index": 0, "repeat": 0, "tok_per_sec": tps, "output_text": "def f():"}]}
         for name, tps in medians.items()}}
+
+
+def _texts(rows: dict[tuple[int, int], str | None]) -> dict:
+    return {"per_class": {"code": {"per_request": [
+        {"prompt_index": i, "repeat": r, "output_text": text} for (i, r), text in rows.items()]}}}
+
+
+def test_compare_class_transcripts_counts_identical_texts():
+    spec = _texts({(0, 0): "think. def f(): return 1", (1, 0): "think. x = 1", (2, 0): "abc", (0, 1): None})
+    plain = _texts({(0, 0): "think. def f(): ret", (1, 0): "think. x = 2", (2, 0): None, (0, 1): "abc"})
+    result = compare_class_transcripts(spec, plain)
+    # (0, 0): the shorter text is the start of the longer text. (1, 0) differs at character 11.
+    # A request without text in one variant is not compared.
+    assert result["per_class"] == {"code": {"compared": 2, "identical": 1}}
+    assert (result["compared"], result["identical"]) == (2, 1)
+    assert result["differences"] == [{"class": "code", "prompt_index": 1, "repeat": 0, "common_chars": 11,
+                                      "spec_enabled_chars": 12, "spec_disabled_chars": 12}]
+    # Repeat 1 of prompt 0 has no text in the first variant. In the second variant it differs from repeat 0.
+    assert result["repeat_check"] == {"spec_enabled": {"compared": 0, "identical": 0},
+                                      "spec_disabled": {"compared": 1, "identical": 0}}
+    same = _texts({(0, 0): "abc def", (0, 1): "abc", (0, 2): "abd"})
+    assert compare_class_transcripts(same, same)["repeat_check"]["spec_enabled"] == {"compared": 2, "identical": 1}
+    assert compare_class_transcripts({}, {})["compared"] == 0
 
 
 def test_compare_spec_class_results_gives_speedup_and_range():
@@ -136,7 +159,8 @@ def test_step_runs_classes_once_per_variant_on_the_same_server(tmp_path, monkeyp
     run, servers, calls = _run_step(tmp_path, monkeypatch, argparse.Namespace())
     assert len(servers) == 2
     assert [server for server, _ in calls] == servers
-    assert all(kwargs == {"answer_tokens": 128, "reasoning_max_tokens": 4096, "repeats": 2} for _, kwargs in calls)
+    assert all(kwargs == {"answer_tokens": 128, "reasoning_max_tokens": 4096, "repeats": 2, "keep_text": True}
+               for _, kwargs in calls)
     for name in ("spec_enabled", "spec_disabled", "spec_comparison", "spec_enabled_classes",
                  "spec_disabled_classes"):
         assert (tmp_path / f"{name}.json").exists()
@@ -148,6 +172,11 @@ def test_step_runs_classes_once_per_variant_on_the_same_server(tmp_path, monkeyp
     assert by_class["config"] == {"answer_tokens": 128, "reasoning_max_tokens": 4096, "repeats": 2}
     assert by_class["per_class"]["code"]["speedup"] == 2.0
     assert "per_request" not in json.dumps(by_class)
+    none = {"compared": 0, "identical": 0}
+    assert by_class["transcripts"] == {"compared": 1, "identical": 1, "per_class": {"code": {"compared": 1, "identical": 1}},
+                                       "differences": [], "repeat_check": {"spec_enabled": none, "spec_disabled": none}}
+    # The full text is for the comparison only. The saved class files do not hold it.
+    assert "output_text" not in (tmp_path / "spec_enabled_classes.json").read_text()
     saved = json.loads((tmp_path / "spec_comparison.json").read_text())
     assert saved["by_class"] == by_class
 

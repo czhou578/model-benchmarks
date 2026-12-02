@@ -283,6 +283,8 @@ def test_answer_window_starts_at_the_first_answer_event(monkeypatch):
     assert (gen.ttft_s, gen.answer_start_s, gen.answer_window_s) == pytest.approx((0.1, 0.3, 0.3))
     # The cumulative count is 3 at the window start and 9 at the last event.
     assert (gen.answer_window_tokens, gen.output_tokens, gen.finish_reason) == (6, 9, "stop")
+    # Two gaps come before the window: reasoning to reasoning, and reasoning to the first answer event.
+    assert gen.answer_first_gap == 2 and sum(gen.per_token_times[2:]) == pytest.approx(gen.answer_window_s)
 
 
 def test_client_stops_the_stream_after_the_answer_tokens(monkeypatch):

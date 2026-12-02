@@ -35,6 +35,10 @@ def run_decode_speed(client: ModelClient, output_lengths: list[int],
         decode_time = gen.total_time_s - gen.ttft_s if gen.ttft_s == gen.ttft_s else gen.total_time_s
         tok_per_sec_overall = gen.output_tokens / decode_time if decode_time > 0 else None
         instant_rates, rate_method = event_rates(gen.per_token_times, gen.per_event_token_deltas)
+        # vLLM measures generation_time from the first output token to the last one.
+        # So the rate does not count the first token, and it has no client or network time.
+        engine_rate = (gen.output_tokens - 1) / gen.generation_time_s if (
+            gen.generation_time_s and gen.output_tokens_exact and gen.output_tokens > 1) else None
 
         # Analyze reasoning tokens (thinking vs answer)
         # Use the already-split reasoning and answer text from the model client
@@ -66,6 +70,7 @@ def run_decode_speed(client: ModelClient, output_lengths: list[int],
             "ttft_s": round(gen.ttft_s, 4) if gen.ttft_s == gen.ttft_s else None,
             "decode_time_s": round(decode_time, 3),
             "tok_per_sec_avg": round(tok_per_sec_overall, 2) if tok_per_sec_overall else None,
+            "engine_tok_per_sec": round(engine_rate, 2) if engine_rate else None,
             "tok_per_sec_peak": round(max(instant_rates), 2) if instant_rates else None,
             "tok_per_sec_min": round(min(instant_rates), 2) if instant_rates else None,
             "tok_per_sec_median": round(statistics.median(instant_rates), 2) if instant_rates else None,
@@ -153,3 +158,57 @@ def compare_spec_class_results(spec_results: dict[str, Any],
         },
     }
 
+
+def _same_start(a: str, b: str) -> tuple[bool, int]:
+    """Return whether the shorter text is the start of the longer text, and the length of the common start."""
+    common = next((i for i, (x, y) in enumerate(zip(a, b, strict=False)) if x != y), min(len(a), len(b)))
+    return common == min(len(a), len(b)), common
+
+
+def repeat_check(result: dict[str, Any]) -> dict[str, int]:
+    """Count the repeats of one variant that give the same text as repeat 0 of their prompt.
+
+    A variant that does not give the same text two times cannot give the
+    same text as the other variant. So read this count first.
+    """
+    out = {"compared": 0, "identical": 0}
+    for entry in (result.get("per_class") or {}).values():
+        first = {r.get("prompt_index"): r.get("output_text") for r in entry.get("per_request", []) if r.get("repeat") == 0}
+        for row in entry.get("per_request", []):
+            a, b = first.get(row.get("prompt_index")), row.get("output_text")
+            if row.get("repeat") and a and b:
+                out["compared"] += 1
+                out["identical"] += int(_same_start(a, b)[0])
+    return out
+
+
+def compare_class_transcripts(spec_results: dict[str, Any], no_spec_results: dict[str, Any]) -> dict[str, Any]:
+    """Compare the output text of each request of the two variants.
+
+    The input is the result of ``run_decode_classes(..., keep_text=True)`` for
+    each variant. The client stops each stream after a number of answer
+    tokens, so the two texts can end at different places. Two texts are
+    identical when the shorter text is the start of the longer text.
+    """
+    per_class: dict[str, dict[str, int]] = {}
+    differences: list[dict[str, Any]] = []
+    for name, entry in (spec_results.get("per_class") or {}).items():
+        other = {(r.get("prompt_index"), r.get("repeat")): r.get("output_text")
+                 for r in ((no_spec_results.get("per_class") or {}).get(name) or {}).get("per_request", [])}
+        counts = {"compared": 0, "identical": 0}
+        for row in entry.get("per_request", []):
+            a, b = row.get("output_text"), other.get((row.get("prompt_index"), row.get("repeat")))
+            if not a or not b:
+                continue
+            same, common = _same_start(a, b)
+            counts["compared"] += 1
+            if same:
+                counts["identical"] += 1
+            else:
+                differences.append({"class": name, "prompt_index": row.get("prompt_index"), "repeat": row.get("repeat"),
+                                    "common_chars": common, "spec_enabled_chars": len(a), "spec_disabled_chars": len(b)})
+        per_class[name] = counts
+    return {"compared": sum(c["compared"] for c in per_class.values()),
+            "identical": sum(c["identical"] for c in per_class.values()),
+            "per_class": per_class, "differences": differences,
+            "repeat_check": {"spec_enabled": repeat_check(spec_results), "spec_disabled": repeat_check(no_spec_results)}}

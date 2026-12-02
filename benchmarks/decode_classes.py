@@ -81,6 +81,8 @@ def _measure(client: ModelClient, prompt: str, answer_tokens: int, reasoning_max
     exact = gen.answer_window_tokens is not None
     window_tokens = gen.answer_window_tokens if exact else count_tokens(gen.answer_text) if has_answer else None
     rate = window_tokens / gen.answer_window_s if window_tokens and gen.answer_window_s else None
+    # One stream event is one engine step in vLLM. With speculative decoding, an event can hold several tokens.
+    gaps = gen.per_token_times[gen.answer_first_gap:] if gen.answer_first_gap is not None else []
     return {
         "output_tokens": gen.output_tokens,
         "finish_reason": gen.finish_reason,
@@ -93,11 +95,15 @@ def _measure(client: ModelClient, prompt: str, answer_tokens: int, reasoning_max
         # Think tags in the content: the client cannot tell them from answer text.
         "window_scope": "all_text" if method == "tags" else "answer",
         "tok_per_sec": round(rate, 2) if rate else None,
+        "event_gap_median_ms": round(statistics.median(gaps) * 1000, 2) if gaps else None,
+        "tokens_per_event": round(window_tokens / len(gaps), 3) if exact and window_tokens and gaps else None,
         "reasoning_tokens": reasoning,
         "answer_tokens": answer,
         "reasoning_share": round(reasoning / (reasoning + answer), 3) if reasoning + answer else None,
         "split_method": method,
         "output_text_preview": gen.output_text[:128],
+        # The full text, for the transcript comparison of --compare-spec. ``without_text`` removes it.
+        "output_text": gen.output_text,
     }
 
 
@@ -108,6 +114,8 @@ def _class_entry(rows: list[dict[str, Any]]) -> dict[str, Any]:
     ttfts = [r["ttft_s"] for r in ok if r["ttft_s"] is not None]
     shares = [r["reasoning_share"] for r in ok if r["reasoning_share"] is not None]
     windows = [r["answer_window_tokens"] for r in ok]
+    gaps = [r["event_gap_median_ms"] for r in ok if r.get("event_gap_median_ms") is not None]
+    per_event = [r["tokens_per_event"] for r in ok if r.get("tokens_per_event") is not None]
     return {
         "n_requests": len(rows),
         "n_success": len(ok),
@@ -115,6 +123,8 @@ def _class_entry(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "tok_per_sec_min": min(rates) if rates else None,
         "tok_per_sec_max": max(rates) if rates else None,
         "answer_window_tokens_median": statistics.median(windows) if windows else None,
+        "event_gap_median_ms": round(statistics.median(gaps), 2) if gaps else None,
+        "tokens_per_event_median": round(statistics.median(per_event), 3) if per_event else None,
         "ttft_median_s": round(statistics.median(ttfts), 4) if ttfts else None,
         "reasoning_share_median": round(statistics.median(shares), 3) if shares else None,
         "per_request": rows,
@@ -132,7 +142,7 @@ def _class_range(per_class: dict[str, dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_decode_classes(client: ModelClient, answer_tokens: int = 256, repeats: int = 1,
-                       reasoning_max_tokens: int = 4096) -> dict[str, Any]:
+                       reasoning_max_tokens: int = 4096, keep_text: bool = False) -> dict[str, Any]:
     """Measure the decode rate of the answer text of each prompt class, one request at a time.
 
     Each prompt runs *repeats* times, with temperature 0 and a new ``cache_salt``.
@@ -162,7 +172,16 @@ def run_decode_classes(client: ModelClient, answer_tokens: int = 256, repeats: i
                 rows.append(row)
         per_class[name] = _class_entry(rows)
     config["end_time"] = datetime.now(timezone.utc).isoformat()
-    return {"config": config, "per_class": per_class, "class_range": _class_range(per_class)}
+    result = {"config": config, "per_class": per_class, "class_range": _class_range(per_class)}
+    return result if keep_text else without_text(result)
+
+
+def without_text(result: dict[str, Any]) -> dict[str, Any]:
+    """Return the result without the full ``output_text`` of each request."""
+    per_class = {name: {**entry, "per_request": [{k: v for k, v in row.items() if k != "output_text"}
+                                                 for row in entry.get("per_request", [])]}
+                 for name, entry in result.get("per_class", {}).items()}
+    return {**result, "per_class": per_class}
 
 
 def summary_entry(result: dict[str, Any]) -> dict[str, Any]:

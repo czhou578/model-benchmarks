@@ -33,18 +33,19 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 import yaml
 
 from benchmarks.architecture_flops import run_flops_analysis
 from benchmarks.concurrency import run_concurrency_test
 from benchmarks.decode import (
+    compare_class_transcripts,
     compare_spec_class_results,
     compare_spec_decode_results,
     run_decode_speed,
 )
-from benchmarks.decode_classes import run_decode_classes
+from benchmarks.decode_classes import run_decode_classes, without_text
 from benchmarks.decode_classes import summary_entry as decode_classes_summary
 from benchmarks.latency import run_deep_context, run_latency_sweep
 from benchmarks.mixed_load import run_mixed_load
@@ -209,7 +210,15 @@ def step_decode(run: Run) -> None:
     run.record("decode", results)
 
 
-def decode_class_params(cfg: dict) -> dict[str, int]:
+class DecodeClassParams(TypedDict):
+    """The arguments of ``run_decode_classes`` that come from the model config."""
+
+    answer_tokens: int
+    reasoning_max_tokens: int
+    repeats: int
+
+
+def decode_class_params(cfg: dict) -> DecodeClassParams:
     """Return the arguments of ``run_decode_classes`` from the model config."""
     return {
         "answer_tokens": int(cfg.get("decode_class_answer_tokens", 256)),
@@ -454,8 +463,9 @@ def step_spec_comparison(run: Run) -> None:
     def run_classes(label: str, client: ModelClient) -> None:
         """Run the per-class benchmark. An error goes to *class_errors*, and the step continues."""
         try:
-            class_results[label] = run_decode_classes(client, **(class_cfg or {}))
-            save_json(run.run_dir / f"{label}_classes.json", class_results[label])
+            assert class_cfg is not None
+            class_results[label] = run_decode_classes(client, **class_cfg, keep_text=True)
+            save_json(run.run_dir / f"{label}_classes.json", without_text(class_results[label]))
         except Exception as exc:
             class_errors[label] = f"{type(exc).__name__}: {exc}"
             print(f"[core_runner] warning: decode class run of {label} failed: {exc}")
@@ -489,8 +499,9 @@ def step_spec_comparison(run: Run) -> None:
         # Only the comparison: the raw results are in spec_*_classes.json.
         by_class: dict[str, Any] = {"status": "failed", "config": class_cfg, "errors": class_errors}
         if not class_errors:
-            by_class = {"status": "completed", "config": class_cfg, **compare_spec_class_results(
-                class_results["spec_enabled"], class_results["spec_disabled"])}
+            pair = (class_results["spec_enabled"], class_results["spec_disabled"])
+            by_class = {"status": "completed", "config": class_cfg, **compare_spec_class_results(*pair),
+                        "transcripts": compare_class_transcripts(*pair)}
         comparison["by_class"] = by_class
     run.record("spec_comparison", comparison)
 

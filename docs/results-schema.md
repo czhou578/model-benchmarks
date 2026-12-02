@@ -230,6 +230,7 @@ Each entry is keyed by the requested output length. `spec_enabled.json` and `spe
 | `ttft_s` | s | Client TTFT. |
 | `decode_time_s` | s | Total request time − TTFT. |
 | `tok_per_sec_avg` | tokens/s | `actual_output_tokens / decode_time_s`. |
+| `engine_tok_per_sec` | tokens/s | `(actual_output_tokens − 1) / generation time`. The generation time is the vLLM `generation_time_ms`: first output token to last output token, on the server clock. `null` when the server sends no `metrics` object (`--enable-per-request-metrics`) or no token usage. Runs before this field do not have it. |
 | `tok_per_sec_peak`, `tok_per_sec_min`, `tok_per_sec_median` | tokens/s or events/s | Maximum, minimum, and median rate over the gaps between stream events. The unit depends on `rate_method`. |
 | `output_text_preview` | | First 512 characters of the output. |
 | `reasoning_tokens`, `answer_tokens` | tokens, estimated | `count_tokens` of the reasoning text and of the answer text. |
@@ -246,6 +247,7 @@ Each entry is keyed by the requested output length. `spec_enabled.json` and `spe
 | `per_class.<class>.tok_per_sec_median`, `tok_per_sec_min`, `tok_per_sec_max` | tokens/s | Median, minimum, and maximum `tok_per_sec` of the successful requests. `null` when the class has no successful request. |
 | `per_class.<class>.ttft_median_s`, `reasoning_share_median` | s, ratio | Median client TTFT and median `reasoning_share` of the successful requests. |
 | `per_class.<class>.answer_window_tokens_median` | tokens | Median `answer_window_tokens` of the successful requests. |
+| `per_class.<class>.event_gap_median_ms`, `tokens_per_event_median` | ms, tokens | Medians of the two request fields with the same names, over the successful requests. |
 | `per_class.<class>.per_request[]` | | One entry per request, in the order prompt, then repeat. |
 | `per_request[].prompt_index`, `repeat` | | Index of the prompt in the class (0 to 2), and index of the repeat. |
 | `per_request[].output_tokens`, `finish_reason` | tokens | `usage.completion_tokens` with reasoning tokens, and the stream `finish_reason`. After a client stop, the count is the usage of the last chunk, and `finish_reason` is `client_stop`. |
@@ -255,6 +257,8 @@ Each entry is keyed by the requested output length. `spec_enabled.json` and `spe
 | `per_request[].answer_window_tokens` | tokens | Tokens that arrived after the first answer event. |
 | `per_request[].answer_window_exact` | bool | `true`: the count comes from the per-chunk usage of the server. `false`: it is a `count_tokens` estimate of the answer text. |
 | `per_request[].window_scope` | | `answer`, or `all_text` when the thinking text is in the answer text between think tags. |
+| `per_request[].event_gap_median_ms` | ms | Median gap between two stream events in the answer window. One event is one engine step of vLLM, so the gap estimates the time of one decode pass. |
+| `per_request[].tokens_per_event` | tokens | `answer_window_tokens` / number of gaps in the window. Without speculative decoding it is 1. With it, a higher value means more accepted draft tokens. `null` when the token count is an estimate. |
 | `per_request[].tok_per_sec` | tokens/s | `answer_window_tokens / answer_window_s`. `null` when the request has no answer text or no token in the window. |
 | `per_request[].reasoning_tokens`, `answer_tokens` | tokens, estimated | `count_tokens` of the reasoning text and of the answer text. `split_method` is `reasoning_parser`, `tags`, or `none`, as in `reasoning.json`. |
 | `per_request[].reasoning_share` | ratio | `reasoning_tokens / (reasoning_tokens + answer_tokens)`. |
@@ -432,6 +436,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 | `by_class.per_class.<class>.speedup` | ratio | enabled / disabled of the two medians, 3 decimals. `null` when a median is `null`. |
 | `by_class.per_class.<class>.tok_s_improvement_pct` | % | (enabled − disabled) / disabled × 100 of the two medians. |
 | `by_class.speedup_range` | | `speedup_min`, `speedup_max`, and their classes `min_class`, `max_class`. All `null` when no class has a speed-up. |
+| `by_class.transcripts` | | `compared` and `identical`: the requests with text in both variants, and those with identical text. `per_class.<class>` has the same two counts. `differences[]` names each request that differs: `class`, `prompt_index`, `repeat`, `common_chars`, and the two text lengths. Two texts are identical when the shorter text is the start of the longer text. `repeat_check.<variant>` counts the repeats of one variant that give the same text as repeat 0 of their prompt; it compares nothing with `decode_class_repeats` 1. Runs before this field do not have it. |
 
 `by_class` holds only the comparison. The raw class results are in `spec_enabled_classes.json` and `spec_disabled_classes.json`.
 
