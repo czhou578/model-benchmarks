@@ -92,6 +92,7 @@ The harness sends vLLM request fields such as `cache_salt`. Another server can i
 |---|---|
 | `--model PATH` | Run this model config. Required. |
 | `--skip-latency`, `--skip-ttft`, `--skip-decode` | Skip the latency sweep, the TTFT breakdown, or decode speed. |
+| `--skip-decode-classes` | Skip the decode speed for each prompt class. |
 | `--skip-reasoning`, `--skip-concurrency`, `--skip-prefill` | Skip reasoning, concurrency, or prefill scaling. |
 | `--skip-deep-context`, `--skip-flops`, `--skip-tool-calling` | Skip deep context, the FLOP analysis, or tool calling. |
 | `--server-mode {managed,external}` | Override `server.mode` from the model config. |

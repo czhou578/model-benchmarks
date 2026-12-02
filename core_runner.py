@@ -40,6 +40,8 @@ import yaml
 from benchmarks.architecture_flops import run_flops_analysis
 from benchmarks.concurrency import run_concurrency_test
 from benchmarks.decode import compare_spec_decode_results, run_decode_speed
+from benchmarks.decode_classes import run_decode_classes
+from benchmarks.decode_classes import summary_entry as decode_classes_summary
 from benchmarks.latency import run_deep_context, run_latency_sweep
 from benchmarks.prefill import run_prefill_scaling
 from benchmarks.reasoning import run_reasoning_benchmark
@@ -194,6 +196,15 @@ def step_decode(run: Run) -> None:
     results = run_decode_speed(run.client, output_lengths)
     run.decode_window = (decode_start, time.time())
     run.record("decode", results)
+
+
+def step_decode_classes(run: Run) -> None:
+    assert run.client is not None
+    max_tokens = int(run.cfg.get("decode_class_max_tokens", 256))
+    repeats = int(run.cfg.get("decode_class_repeats", 1))
+    print(f"[core_runner] decode speed per prompt class (max_tokens={max_tokens}, repeats={repeats})")
+    result = run_decode_classes(run.client, max_tokens=max_tokens, repeats=repeats)
+    run.record("decode_classes", result, summary_entry=decode_classes_summary(result))
 
 
 def step_reasoning(run: Run) -> None:
@@ -427,6 +438,8 @@ def run_benchmarks(run: Run) -> None:
         step_ttft_breakdown(run)
     if not args.skip_decode:
         step_decode(run)
+    if not args.skip_decode_classes:
+        step_decode_classes(run)
     if not args.skip_reasoning:
         step_reasoning(run)
     if not args.skip_concurrency:
@@ -448,6 +461,8 @@ def main():
     parser.add_argument("--model", required=True, help="Path to model config YAML")
     parser.add_argument("--skip-latency", action="store_true", help="Skip the latency sweep")
     parser.add_argument("--skip-decode", action="store_true", help="Skip the decode speed benchmark")
+    parser.add_argument("--skip-decode-classes", action="store_true",
+                        help="Skip the decode speed benchmark for each prompt class")
     parser.add_argument("--skip-reasoning", action="store_true", help="Skip the reasoning benchmark")
     parser.add_argument("--skip-concurrency", action="store_true", help="Skip the concurrency benchmark")
     parser.add_argument("--skip-prefill", action="store_true", help="Skip the prefill scaling benchmark")

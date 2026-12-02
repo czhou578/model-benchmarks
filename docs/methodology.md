@@ -12,7 +12,7 @@ This page tells how `core_runner.py` takes each measurement. [results-schema.md]
    - At the time limit, the `TimeoutError` holds the last error. For an HTTP error, this is the status and the server body.
    - After readiness, it sends `GET /version` and writes the server vLLM version to `environment.json`.
 4. It starts the GPU monitor.
-5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, reasoning, concurrency, prefill scaling, FLOP analysis, tool calling, speculative decoding comparison.
+5. It runs the benchmarks in this order: latency, deep context, TTFT breakdown, decode, decode per prompt class, reasoning, concurrency, prefill scaling, FLOP analysis, tool calling, speculative decoding comparison.
 6. It stops the GPU monitor and the managed server, and writes `summary.json`.
 
 The readiness request in step 3 is the only warm-up before the first benchmark. Only the prefill benchmark sends warm-up requests of its own. All benchmarks send one request at a time, except the concurrency benchmark.
@@ -35,6 +35,7 @@ Most of these values have no model config key. The table names the key where one
 | Deep context | `build_prompt_of_length(n)` | `deep_context_output_tokens` (default 64) | `context_repeats` | new UUID per request | none |
 | TTFT breakdown | document text, calibrated to the exact length | 1 | `ttft_repetitions` | new UUID per request | 0.5 s pause between requests |
 | Decode | `build_prompt_of_length(128)` | each `decode_lengths` value | 1 | new UUID per request | none |
+| Decode per prompt class | three fixed prompts per class in `benchmarks/decode_classes.py` | `decode_class_max_tokens` (256) | `decode_class_repeats` (1) per prompt | new UUID per request | none |
 | Reasoning | `reasoning_prompts` | `reasoning_max_tokens` (4096) | 1 | new UUID per request | none |
 | Concurrency | `build_distinct_prompts`: a distinct prompt per request, calibrated to 256 tokens | `concurrency_max_tokens` | `concurrency_requests_per_level` | new UUID per request, when the server accepts `cache_salt` | none |
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
@@ -85,6 +86,20 @@ All requests use temperature 0, except the concurrency requests, which use `conc
 - `window_energy_per_input_token_wh` divides the window energy by the input tokens of the warm-up request and of all successful repetitions.
 - The GPU window of a length opens after `prepare_exact_prompt`. So the window energy and `duration_s` do not include the `/tokenize` requests of the calibration. In old runs, the window opened before the calibration.
 - `server_cache_settings.prefix_caching` records the prefix-caching flag of the managed server command. The value is `null` when the command has no flag or the server is external.
+
+## Decode per prompt class
+
+With speculative decoding, the decode rate depends on the output content. Code and math get more accepted draft tokens than chat. The decode benchmark uses one creative-writing prompt, so it shows only one point of this range.
+
+- The benchmark has five classes: prose, code, JSON, math, and chat. Each class has three fixed, short prompts. Each prompt asks for at least 256 tokens of its class.
+- The benchmark sends one request at a time, with temperature 0. The rate of a request is `output_tokens / (total time − TTFT)`, the formula of `tok_per_sec_avg` in the decode benchmark.
+- The class rate is the median rate of the successful requests of the class. The class range is the lowest and the highest class rate.
+- A failed request gets an `error` entry, and the benchmark goes on to the next request. A class without a successful request has no median and is not part of the range.
+- These fixed values (temperature 0, 256 tokens, three prompts per class, the median) follow the per-class decode report of the DGPP inference engine.
+
+Limit: a thinking model, for example Qwen3.8, can spend all 256 tokens on reasoning text. The class rate then measures reasoning text, not the class content. The client has no switch that turns off thinking for this benchmark. Read `reasoning_share` before you compare classes. A value near 1 means that the request has almost no answer text. The token counts come from `count_tokens`, so the share is an estimate.
+
+The reasoning split reads `delta.reasoning`, else the think tags. It does not use the marker phrases of the decode benchmark, because math answers contain phrases such as "first,".
 
 ## Concurrency
 
