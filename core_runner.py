@@ -47,6 +47,8 @@ from benchmarks.decode import (
 from benchmarks.decode_classes import run_decode_classes
 from benchmarks.decode_classes import summary_entry as decode_classes_summary
 from benchmarks.latency import run_deep_context, run_latency_sweep
+from benchmarks.mixed_load import run_mixed_load
+from benchmarks.mixed_load import summary_entry as mixed_load_summary
 from benchmarks.prefill import run_prefill_scaling
 from benchmarks.prefix_cache import run_prefix_cache
 from benchmarks.prefix_cache import summary_entry as prefix_cache_summary
@@ -246,6 +248,16 @@ def step_concurrency(run: Run) -> None:
         run.client, levels, requests_per_level, max_tokens=max_tokens, temperature=temperature,
     )
     run.record("concurrency", results)
+
+
+def step_mixed_load(run: Run) -> None:
+    assert run.client is not None
+    lengths = run.cfg.get("mixed_load_lengths", [8192, 32768])
+    arrivals = run.cfg.get("mixed_load_arrivals", [1, 4])
+    max_decode_tokens = int(run.cfg.get("mixed_load_max_decode_tokens", 4096))
+    print(f"[core_runner] mixed load over {lengths} with {arrivals} arrivals (decode cap {max_decode_tokens})")
+    result = run_mixed_load(run.client, lengths, arrivals, max_decode_tokens=max_decode_tokens, gpu_monitor=run.monitor)
+    run.record("mixed_load", result, summary_entry=mixed_load_summary(result))
 
 
 def prefix_caching_flag(command: list[str]) -> bool | None:
@@ -497,6 +509,8 @@ def run_benchmarks(run: Run) -> None:
         step_reasoning(run)
     if not args.skip_concurrency:
         step_concurrency(run)
+    if not args.skip_mixed_load:
+        step_mixed_load(run)
     if not args.skip_prefill:
         step_prefill(run)
     if not args.skip_prefix_cache:
@@ -520,6 +534,7 @@ def main():
                         help="Skip the decode speed benchmark for each prompt class")
     parser.add_argument("--skip-reasoning", action="store_true", help="Skip the reasoning benchmark")
     parser.add_argument("--skip-concurrency", action="store_true", help="Skip the concurrency benchmark")
+    parser.add_argument("--skip-mixed-load", action="store_true", help="Skip the mixed load benchmark")
     parser.add_argument("--skip-prefill", action="store_true", help="Skip the prefill scaling benchmark")
     parser.add_argument("--skip-prefix-cache", action="store_true", help="Skip the prefix cache probes")
     parser.add_argument("--skip-ttft", action="store_true", help="Skip the TTFT breakdown")

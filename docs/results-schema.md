@@ -17,6 +17,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | `decode_classes.json` | `run_decode_classes` | without `--skip-decode-classes` |
 | `reasoning.json` | `run_reasoning_benchmark` | without `--skip-reasoning` |
 | `concurrency.json` | `run_concurrency_test` | without `--skip-concurrency` |
+| `mixed_load.json` | `run_mixed_load` | without `--skip-mixed-load` |
 | `prefill_scaling.json` | `run_prefill_scaling` | without `--skip-prefill` |
 | `prefix_cache.json` | `run_prefix_cache` | without `--skip-prefix-cache` |
 | `flops_analysis.json` | `run_flops_analysis` | always |
@@ -73,6 +74,7 @@ Read these points before you compare numbers.
 | `latency`, `deep_context`, `ttft_breakdown`, `decode`, `reasoning`, `concurrency`, `spec_comparison` | | Full copy of the file with the same name. |
 | `decode_classes` | | `decode_classes.json` without the `per_request` list of each class. |
 | `prefill_scaling` | | `status` and `n_success` for each length. |
+| `mixed_load` | | `mixed_load.json` without the `requests` list of each entry. |
 | `prefix_cache` | | `status`, and for each length `status`, `n_success`, `cold_cache_hits`, and the median of each `aggregated` entry. |
 | `flops_analysis` | | `status` (from `estimate_status`) and `model` (from `architecture.model`). |
 | `tool_calling` | | `status` (`completed` or `failed`). When `completed`: `composite_score`, `composite_components`, `total_tasks`, `total_correct`, `categories` (names only), `failure_modes`, and `repeats` when `tool_calling_repeats` is above 1. When `failed`: `error` (exception type and message) only. Runs before this field have no `status`. |
@@ -302,6 +304,23 @@ Each request uses `max_tokens` from `reasoning_max_tokens` (default 4096). Old r
 | `success_rate` | fraction | `n_success / n_requests`. |
 | `ttft`, `total_time_s` | s | `avg_s`, `median_s`, `p95_s`, `min_s`, `max_s` of client TTFT and of request time. |
 | `individual_requests[]` | | `index`, `prompt_index`, `success`, `prompt_tokens` (server count), `output_tokens`, `ttft_s`, `total_time_s`, `error`. A failed request has `null` counts and times. |
+
+## mixed_load.json
+
+`run_mixed_load` in `benchmarks/mixed_load.py` writes this file. [methodology.md](methodology.md#mixed-load) describes the method.
+
+- `config`: `benchmark_version`, `definition`, `lengths`, `arrivals`, `max_decode_tokens`, `baseline_decode_tokens`, `lead_s`, `after_s`, `window_margin`, `temperature`, `cache_isolation_method`, `start_time`, `end_time`.
+- `baseline_decode`: `ttft_s`, `output_tokens`, `tok_per_sec`, and `max_gap_s` of the decode stream alone, and `error`.
+- `per_length.<length>`: `status` (`success`, `oom`, `server_unavailable`, `request_error`, or `skipped_after_oom`), `requested_tokens`, `gpu`, and `per_arrivals.<count>`:
+
+| `per_arrivals.<count>` field | Unit | Meaning |
+|---|---|---|
+| `status` | | `ok`, `prefill_failed` (a long request failed), `decode_failed`, `stream_not_started`, `stream_ended_early`, `oom`, or `server_unavailable`. Only `ok` gives a valid decode rate during the window. |
+| `baseline_ttft`, `mixed_ttft`, `ttft_ratio_median`, `ttft_ratio_max` | s, ratio | `stat_summary` of the client TTFT of the long requests, alone and beside the decode stream, and the ratio mixed / baseline. |
+| `decode_max_tokens`, `decode_rate_ratio` | tokens, ratio | `max_tokens` of the decode stream, and `decode.during.tok_per_sec` / `baseline_decode.tok_per_sec`. |
+| `decode.before`, `decode.during`, `decode.after`, `decode.window_s`, `decode.max_gap_during_s` | tokens, s, tokens/s | `tokens`, `duration_s`, and `tok_per_sec` of each part of the stream. The length of the prefill window, and the longest gap between two decode events that overlaps it. |
+| `decode` other fields | | `output_tokens`, `finish_reason`, `rate_method` (`token_delta` or `event_count`), `started_before_window`, `covers_window`, `error`. |
+| `requests[]` | | `phase` (`baseline` or `mixed`), `ttft_s`, `prompt_tokens`, `cached_tokens`, `error`. |
 
 ## prefill_scaling.json
 

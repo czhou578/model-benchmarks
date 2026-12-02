@@ -43,6 +43,7 @@ The steps below follow `main()` and `run_benchmarks()` in `core_runner.py`.
 | 4b | Decode per prompt class | `step_decode_classes` | `decode_classes.py` | no `--skip-decode-classes` | `decode_classes.json` |
 | 5 | Reasoning | `step_reasoning` | `reasoning.py` | no `--skip-reasoning` | `reasoning.json` |
 | 6 | Concurrency | `step_concurrency` | `concurrency.py` | no `--skip-concurrency` | `concurrency.json` |
+| 6b | Mixed load | `step_mixed_load` | `mixed_load.py` | no `--skip-mixed-load` | `mixed_load.json` |
 | 7 | Prefill scaling | `step_prefill` | `prefill.py` | no `--skip-prefill` | `prefill_scaling.json` |
 | 7b | Prefix cache probes | `step_prefix_cache` | `prefix_cache.py` | no `--skip-prefix-cache` | `prefix_cache.json` |
 | 8 | FLOP analysis | `step_flops` | `architecture_flops/` | no `--skip-flops` | `flops_analysis.json` |
