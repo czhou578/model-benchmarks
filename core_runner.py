@@ -376,7 +376,8 @@ def step_quality(run: Run) -> None:
         result = run_quality(
             run.client, sets=cfg.get("quality_sets"), concurrency=int(cfg.get("quality_concurrency") or slots or 8),
             retry_max_tokens=int(cfg.get("quality_retry_max_tokens", 8192)), max_tokens=cfg.get("quality_max_tokens"),
-            limit=cfg.get("quality_limit"), cache_dir=cfg.get("quality_cache_dir"), gpu_monitor=run.monitor)
+            limit=cfg.get("quality_limit"), cache_dir=cfg.get("quality_cache_dir"), gpu_monitor=run.monitor,
+            extraction_mode=cfg.get("quality_extraction_mode", "response_format"))
         run.record("quality", result, summary_entry=quality_summary(result))
     except Exception as exc:
         run.summary["quality"] = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}

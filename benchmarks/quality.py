@@ -1,4 +1,7 @@
-"""Answer quality: GSM8K at a token cap, with one retry at a higher cap. Output: quality.json (docs/methodology.md)."""
+"""Answer quality: GSM8K and schema extraction at a token cap, with one retry at a higher cap.
+
+Output file: quality.json. docs/methodology.md describes the method.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,7 @@ import functools
 import hashlib
 import json
 import os
+import random
 import re
 import time
 from collections.abc import Callable
@@ -21,8 +25,28 @@ import requests
 from harness.client import ModelClient
 
 BENCHMARK_VERSION = 1
-SET_SIZE = {"gsm8k": 300}
-MAX_TOKENS = {"gsm8k": 2048}
+SET_SIZE = {"gsm8k": 300, "extraction": 100}
+MAX_TOKENS = {"gsm8k": 2048, "extraction": 512}
+EXTRACTION_SEED = 20261202
+EXTRACTION_MODES = ("response_format", "prompt")
+EXTRACTION_PROMPT = ("Extract the facts of the text into one JSON object that matches the JSON schema. "
+                     "Output only the JSON object.\n\nSchema: {schema}\n\nText: {text}")
+# The fields of each record kind, with the schema description of each field.
+FIELDS = {
+    "person": {"name": "Full name", "age": "Age in years", "city": "City of residence",
+               "member": "True if the person is a club member", "height_m": "Height in meters"},
+    "order": {"order_id": "Order number", "customer": "Full name of the customer", "quantity": "Number of units",
+              "unit_price": "Price of one unit in dollars", "express": "True for express shipping"},
+    "event": {"title": "Event name", "date": "Date as YYYY-MM-DD", "venue": "City of the event",
+              "attendees": "Expected number of attendees", "online": "True if the event is also streamed online"},
+}
+NAMES = (("Maria", "James", "Aiko", "Omar", "Lena", "Diego", "Priya", "Tomas", "Sofia", "Kwame"),
+         ("Chen", "Okafor", "Novak", "Silva", "Berg", "Haddad", "Ito", "Moreau", "Patel", "Quinn"))
+CITIES = ("Lisbon", "Osaka", "Denver", "Nairobi", "Krakow", "Toronto", "Perth", "Bergen", "Quito", "Tunis")
+TITLES = ("Spring Gala", "Data Summit", "Jazz Night", "Book Fair", "Chess Open", "Film Week", "Robot Cup")
+MONTHS = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+          "November", "December")
+JSON_TYPES = {str: "string", int: "integer", float: "number", bool: "boolean"}
 # The test file of github.com/openai/grade-school-math (MIT license), pinned to one commit.
 GSM8K_URL = ("https://raw.githubusercontent.com/openai/grade-school-math/"
              "3101c7d5072418e28b9008a6636bde82a006892c/grade_school_math/data/test.jsonl")
@@ -42,6 +66,7 @@ class Item:  # *check* takes the final answer text and returns the verdict and t
     prompt: str
     expected: Any
     check: Callable[[str], tuple[bool, Any]]
+    extra_body: dict[str, Any] | None = None  # Top-level request fields, for example ``response_format``.
 
 
 def extract_number(text: str) -> Decimal | None:
@@ -83,9 +108,64 @@ def load_gsm8k(cache_dir: Path, limit: int) -> list[Item]:
     return items
 
 
+def _record(rng: random.Random, kind: str) -> tuple[str, dict[str, Any]]:
+    """Return the text and the values of one invented record of *kind*."""
+    name, city = f"{rng.choice(NAMES[0])} {rng.choice(NAMES[1])}", rng.choice(CITIES)
+    if kind == "person":
+        v: dict[str, Any] = {"name": name, "age": rng.randint(18, 90), "city": city, "member": rng.random() < 0.5,
+                             "height_m": round(rng.uniform(1.5, 2.0), 2)}
+        return (f"{name} is {v['age']} years old and lives in {city}. {name.split()[0]} is "
+                f"{'a member' if v['member'] else 'not a member'} of the chess club and is {v['height_m']} m tall."), v
+    if kind == "order":
+        v = {"order_id": f"ORD-{rng.randint(10000, 99999)}", "customer": name, "quantity": rng.randint(2, 40),
+             "unit_price": round(rng.uniform(1, 200), 2), "express": rng.random() < 0.5}
+        return (f"{name} placed order {v['order_id']} for {v['quantity']} lamps at ${v['unit_price']:.2f} each, "
+                f"with {'express' if v['express'] else 'standard'} shipping."), v
+    month, day = rng.randint(1, 12), rng.randint(1, 28)
+    v = {"title": rng.choice(TITLES), "date": f"2027-{month:02d}-{day:02d}", "venue": city,
+         "attendees": rng.randint(20, 5000), "online": rng.random() < 0.5}
+    return (f"Event: {v['title']}. It takes place on {day} {MONTHS[month - 1]} 2027 in {city}. The organizers expect "
+            f"{v['attendees']:,} attendees. The event is {'also streamed online' if v['online'] else 'in person only'}."), v
+
+
+def check_json(expected: dict[str, Any], text: str) -> tuple[bool, Any]:
+    """Parse *text* as one JSON object. Pass when it has exactly the expected keys, types, and values.
+
+    A number field takes an integer or a float. An integer field takes no float and no boolean.
+    """
+    body = text.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
+    try:
+        got = json.loads(body)
+    except ValueError:
+        return False, None
+    if not isinstance(got, dict) or set(got) != set(expected):
+        return False, got
+    return all(type(got[k]) in (int, float) and abs(got[k] - v) < 1e-6 if isinstance(v, float)
+               else type(got[k]) is type(v) and got[k] == v for k, v in expected.items()), got
+
+
+def extraction_items(limit: int, mode: str) -> list[Item]:
+    """Return the first *limit* of 100 records from a fixed seed. Person, order, and event records alternate.
+
+    In the ``response_format`` mode, the request also sends the schema as a vLLM structured-output field.
+    """
+    if mode not in EXTRACTION_MODES:
+        raise ValueError(f"unknown extraction mode: {mode}")
+    rng, items = random.Random(EXTRACTION_SEED), []
+    for index in range(SET_SIZE["extraction"]):
+        kind = tuple(FIELDS)[index % 3]
+        text, values = _record(rng, kind)
+        schema = {"type": "object", "additionalProperties": False, "required": list(values), "properties": {
+            k: {"type": JSON_TYPES[type(v)], "description": FIELDS[kind][k]} for k, v in values.items()}}
+        extra = {"response_format": {"type": "json_schema", "json_schema": {"name": kind, "schema": schema}}}
+        items.append(Item(f"extraction-{index}", EXTRACTION_PROMPT.format(schema=json.dumps(schema), text=text),
+                          values, functools.partial(check_json, values), extra if mode == "response_format" else None))
+    return items[:limit]
+
+
 def _ask(client: ModelClient, item: Item, max_tokens: int) -> dict[str, Any]:
     """Send one request. Check the answer text after ``</think>``. A cut answer fails, also when it matches."""
-    gen = client.generate(item.prompt, max_tokens=max_tokens, temperature=0.0)
+    gen = client.generate(item.prompt, max_tokens=max_tokens, temperature=0.0, extra_body=item.extra_body)
     text = gen.answer_text.rsplit("</think>", 1)[-1]
     passed, got = item.check(text)
     return {"passed": passed and gen.finish_reason != "length", "got": got, "finish_reason": gen.finish_reason,
@@ -118,7 +198,8 @@ def counts(rows: list[dict[str, Any]]) -> dict[str, Any]:
 
 def run_quality(client: ModelClient, sets: list[str] | None = None, concurrency: int = 8,
                 retry_max_tokens: int = 8192, max_tokens: dict[str, int] | None = None,
-                limit: int | None = None, cache_dir: str | None = None, gpu_monitor: Any = None) -> dict[str, Any]:
+                limit: int | None = None, cache_dir: str | None = None, extraction_mode: str = "response_format",
+                gpu_monitor: Any = None) -> dict[str, Any]:
     """Run each set (at most *limit* items) with *concurrency* workers. A failed set does not stop the next set."""
     sets, caps = list(sets or MAX_TOKENS), {**MAX_TOKENS, **(max_tokens or {})}
     cache = Path(cache_dir or os.environ.get(CACHE_ENV) or Path.home() / ".cache" / "model-benchmarks").expanduser()
@@ -131,10 +212,17 @@ def run_quality(client: ModelClient, sets: list[str] | None = None, concurrency:
         if gpu_monitor is not None:
             gpu_monitor.start_window(f"quality_{name}")
         try:
-            if name != "gsm8k":
+            size = min(SET_SIZE.get(name, 0), limit or SET_SIZE.get(name, 0))
+            source: dict[str, Any] = {"max_tokens": caps.get(name)}
+            if name == "gsm8k":
+                items = load_gsm8k(cache, size)
+                source.update(source=GSM8K_URL, sha256=GSM8K_SHA256)
+            elif name == "extraction":
+                items = extraction_items(size, extraction_mode)
+                prompts = "".join(item.prompt for item in items).encode()
+                source.update(seed=EXTRACTION_SEED, mode=extraction_mode, prompts_sha256=hashlib.sha256(prompts).hexdigest())
+            else:
                 raise ValueError(f"unknown quality set: {name}")
-            items = load_gsm8k(cache, min(SET_SIZE[name], limit or SET_SIZE[name]))
-            source = {"source": GSM8K_URL, "sha256": GSM8K_SHA256, "max_tokens": caps[name]}
             run = functools.partial(_run_item, client, max_tokens=caps[name], retry_max_tokens=retry_max_tokens)
             with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
                 rows = list(pool.map(run, items))

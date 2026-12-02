@@ -190,3 +190,15 @@ def test_deep_context_marks_oom_and_does_not_swallow_interrupt():
 
     with pytest.raises(KeyboardInterrupt):
         latency.run_deep_context(_StopClient(), context_lengths=[32], repeats=1)
+
+
+def test_extra_body_adds_top_level_fields_to_one_request(monkeypatch):
+    captured: list[tuple[str, dict]] = []
+    _patch_post(monkeypatch, [_ok_stream(), _ok_stream()], captured)
+    client = ModelClient("http://127.0.0.1:8000", "m")
+    fmt = {"type": "json_schema", "json_schema": {"name": "record", "schema": {"type": "object"}}}
+    client.generate("hello", extra_body={"response_format": fmt})
+    client.generate("hello")
+    assert captured[0][1]["response_format"] == fmt and captured[0][1]["stream"] is True
+    assert captured[0][1]["messages"] == [{"role": "user", "content": "hello"}]
+    assert "response_format" not in captured[1][1]

@@ -73,7 +73,7 @@ def cache(tmp_path, monkeypatch):
 def test_verdicts_cap_counts_retry_and_summary(cache):
     monitor = type("Monitor", (), {"start_window": lambda self, n: None, "stop_window": lambda self, n: {"window": n}})()
     client = _Client({1: "wrong", 2: "think_cut", 3: "cut_number", 4: "error"})
-    result = run_quality(client, concurrency=2, cache_dir=cache, gpu_monitor=monitor)
+    result = run_quality(client, ["gsm8k"], concurrency=2, cache_dir=cache, gpu_monitor=monitor)
     entry = result["sets"]["gsm8k"]
     rows = entry["per_item"]
     assert [r["passed"] for r in rows] == [True, False, False, False, False]
@@ -127,3 +127,48 @@ def test_download_fills_the_cache_once_or_fails_the_set(tmp_path, monkeypatch, c
     else:
         assert sets["gsm8k"]["passed"] == 5 and len(quality.load_gsm8k(tmp_path, 2)) == 2
         assert downloads == [quality.GSM8K_URL] and (tmp_path / "gsm8k" / "test.jsonl").read_bytes() == FIXTURE
+
+
+def test_extraction_records_are_fixed_and_their_schemas_match_the_values():
+    items = quality.extraction_items(100, "response_format")
+    assert [i.expected for i in items] == [i.expected for i in quality.extraction_items(100, "response_format")]
+    assert items[0].expected == {"name": "Aiko Quinn", "age": 19, "city": "Krakow", "member": False, "height_m": 1.57}
+    assert [i.id for i in quality.extraction_items(4, "prompt")] == [i.id for i in items[:4]]
+    assert len({i.prompt for i in items}) == 100 and quality.extraction_items(4, "prompt")[0].extra_body is None
+    for item in items:
+        assert item.extra_body is not None
+        fmt = item.extra_body["response_format"]
+        assert fmt["type"] == "json_schema" and fmt["json_schema"]["name"] in quality.FIELDS
+        schema = fmt["json_schema"]["schema"]
+        assert schema["required"] == list(item.expected) and json.dumps(schema) in item.prompt
+        assert item.check(json.dumps(item.expected)) == (True, item.expected)
+
+
+@pytest.mark.parametrize(("text", "passed"), [
+    ('{"a": "x", "n": 3, "f": 2.5, "b": true}', True), ('```json\n{"a": "x", "n": 3, "f": 2.5, "b": true}\n```', True),
+    ('{"b": true, "f": 2.50, "n": 3, "a": "x"}', True), ('{"a": "x", "n": 3, "f": 2.5, "b": false}', False),
+    ('{"a": "x", "n": 3.0, "f": 2.5, "b": true}', False), ('{"a": "x", "n": true, "f": 2.5, "b": true}', False),
+    ('{"a": "x", "n": 3, "f": "2.5", "b": true}', False), ('{"a": "x", "n": 3, "f": 2.5}', False),
+    ('{"a": "x", "n": 3, "f": 2.5, "b": true, "c": 1}', False), ("[1, 2]", False), ('{"a": "x", "n": 3,', False),
+])
+def test_check_json_needs_exact_keys_types_and_values(text, passed):
+    assert quality.check_json({"a": "x", "n": 3, "f": 2.5, "b": True}, text)[0] is passed
+    assert quality.check_json({"f": 2.0}, '{"f": 2}')[0] is True  # A number field takes an integer.
+
+
+def test_extraction_set_sends_the_schema_and_grades_the_json():
+    by_prompt = {i.prompt: i for i in quality.extraction_items(6, "response_format")}
+    calls = []
+
+    class _JsonClient:
+        def generate(self, prompt: str, max_tokens: int = 256, extra_body: Any = None, **kwargs: Any):
+            calls.append((max_tokens, extra_body))
+            item = by_prompt[prompt]
+            text = json.dumps({**item.expected, "extra": 1} if item.id == "extraction-1" else item.expected)
+            return GenerationResult(60, 0.1, 1.0, text, 40, answer_text=text, finish_reason="stop")
+
+    entry = run_quality(_JsonClient(), ["extraction"], limit=6)["sets"]["extraction"]
+    assert (entry["passed"], entry["total"]) == (5, 6) and entry["config"]["mode"] == "response_format"
+    assert entry["per_item"][1]["got"]["extra"] == 1 and all(c[0] == 512 and c[1] for c in calls)
+    failed = run_quality(_JsonClient(), ["extraction"], extraction_mode="grammar")["sets"]["extraction"]
+    assert failed["error"] == "ValueError: unknown extraction mode: grammar"

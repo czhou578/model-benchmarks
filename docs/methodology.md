@@ -41,7 +41,7 @@ Most of these values have no model config key. The table names the key where one
 | Prefill scaling | document text, calibrated to the exact length | 1 | `prefill_repetitions` | new UUID per measured request, `warmup_<n>` for the warm-up | one warm-up request per length, then 0.5 s pauses |
 | Prefix cache probes | document text with a new tag, calibrated to the exact length | 1 | `prefix_cache_repetitions` × 3 | new UUID per repetition, shared by its cold, warm, and edit requests | one warm-up request per length |
 | Tool calling | the task prompts | `tool_calling_max_tokens` | `tool_calling_repeats` (default 1) | new UUID per request | 0.5 s pause between tasks |
-| Answer quality | GSM8K problems | `quality_max_tokens` (GSM8K 2048), one retry at `quality_retry_max_tokens` (8192) | 1 per item | none | none |
+| Answer quality | GSM8K problems, extraction records | `quality_max_tokens` (GSM8K 2048, extraction 512), one retry at `quality_retry_max_tokens` (8192) | 1 per item | none | none |
 
 All requests use temperature 0, except the concurrency requests, which use `concurrency_temperature`.
 
@@ -53,6 +53,7 @@ The speed benchmarks do not check the answers, and a quantized model can be fast
 
 - GSM8K: the first 300 problems of the test file of `openai/grade-school-math`. The runner downloads the file once into the data cache and checks its SHA-256. A failed download or another checksum gives the set `status: failed`, and the run continues.
 - The prompt asks for the final answer on the last line as `Answer: <number>`. The check reads the answer text after the last `</think>`, not the reasoning text. It takes the last number. It removes `$` and thousands commas, and compares the value with the number after `####` of the reference. Thus `18.0` equals `18`.
+- Schema extraction: 100 invented records from a fixed seed (`extraction_items`). Person, order, and event records alternate. The prompt gives a short text and a flat JSON schema. The answer must parse as one JSON object with exactly the schema keys, the right types, and the right values. A number field takes an integer, and an integer field takes no float. In the default mode `response_format`, the request also carries `response_format: {type: json_schema, json_schema: {name, schema}}`. vLLM 0.33.0 turns this field into a structured-output grammar. A thinking model can spend the 512-token cap on its reasoning. `at_cap` and the retry counts then show it.
 - An answer cut at the cap (`finish_reason` `length`) fails, also when its last number matches. A thinking model that reasons to the cap has no answer text. The answer gets one retry with the cap `quality_retry_max_tokens`. The score keeps the verdict of the first cap. `retry_completed` and `retry_passed` count the retries.
 - A thread pool sends `quality_concurrency` requests at the same time, at temperature 0 and with no salt. The default is the slot count of the server (`--max-num-seqs`), else 8, the smallest slot count of the configs. The vLLM queue holds more requests, so a larger pool adds no speed. Batched requests can give a different answer from run to run.
 
