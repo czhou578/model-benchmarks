@@ -32,6 +32,15 @@ LIMITS: dict[str, tuple[str | None, str | None, str | None]] = {
 }
 
 
+# The server flags that set the thinking mode of the model. vLLM reports none of them.
+REASONING_FLAGS = {
+    "reasoning_parser": "--reasoning-parser",
+    "default_chat_template_kwargs": "--default-chat-template-kwargs",
+    "chat_template": "--chat-template",
+    "generation_config": "--generation-config",
+}
+
+
 def option_value(command: list[str] | None, flag: str) -> str | None:
     """Return the value of *flag* (``--flag value`` or ``--flag=value``). The last one wins."""
     args, value = command or [], None
@@ -133,9 +142,11 @@ def model_identity(root: str | None, revision: str | None = None, hub: Path | No
 
 def server_setup(base_url: str, headers: Mapping[str, str] | None, model_name: str | None,
                  command: list[str] | None, hub: Path | None = None) -> dict[str, Any]:
-    """Return the ``model`` and ``server_limits`` blocks of environment.json.
+    """Return the ``model``, ``server_limits``, and ``reasoning_setup`` blocks of environment.json.
 
-    ``server_limits.source`` names the source of each value (see LIMITS)."""
+    ``server_limits.source`` names the source of each value (see LIMITS).
+    ``reasoning_setup`` holds the flags of the server command that set the
+    thinking mode. Without a command (external mode), it is None."""
     entries: list[Any] = []
     r = _get(base_url, "/v1/models", headers)
     with contextlib.suppress(ValueError, AttributeError, TypeError):
@@ -156,7 +167,8 @@ def server_setup(base_url: str, headers: Mapping[str, str] | None, model_name: s
             value = _number(option_value(command, flag))
             source[key] = "command" if value is not None else None
         limits[key] = value
-    return {"model": model, "server_limits": {**limits, "source": source}}
+    reasoning = {key: option_value(command, flag) for key, flag in REASONING_FLAGS.items()} if command else None
+    return {"model": model, "server_limits": {**limits, "source": source}, "reasoning_setup": reasoning}
 
 
 def memory_point(meminfo_text: str | None = None) -> dict[str, int] | None:

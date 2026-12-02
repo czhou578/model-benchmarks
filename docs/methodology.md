@@ -110,6 +110,7 @@ Compare the decode rate between the depths of one model. A thinking model and a 
 - Engine prefill rate uses the server prefill time when the server reports one. vLLM does not, so the rate is `prompt_tokens / server TTFT`. The vLLM server TTFT does not include the queue time. It includes the first decode step.
 - After an out-of-memory error or a lost connection, the benchmark skips all later lengths in the list.
 - Before this benchmark, the runner records an idle GPU baseline of `int(idle_baseline_s / monitor_interval_s)` samples. `idle_baseline_s` defaults to 5. Only the prefill windows use it.
+- The whole-run GPU data gets an `idle` block from the same samples: the mean power, the temperatures, and the busy CPU cores of the loaded server with no request. The baseline comes directly after the step before it, so the system is still warm. Read the idle temperature as "after `idle_baseline_s` seconds without a request", not as a cold value. The two speed configs set `idle_baseline_s` to 30.
 - `window_energy_per_input_token_wh` divides the window energy by the input tokens of the warm-up request and of all successful repetitions.
 - The GPU window of a length opens after `prepare_exact_prompt`. So the window energy and `duration_s` do not include the `/tokenize` requests of the calibration. In old runs, the window opened before the calibration.
 - `server_cache_settings.prefix_caching` records the prefix-caching flag of the managed server command. The value is `null` when the command has no flag or the server is external.

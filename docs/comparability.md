@@ -81,6 +81,8 @@ The decode benchmark per prompt class (`decode_classes.json`) adds no era. It ch
 
 The prefix cache probes (`prefix_cache.json`) add no era. They change no existing metric. Their results compare only within one `benchmark_version`.
 
+The speed configs changed on 2026-12-02: `context_lengths` also has 131072, `prefill_target_lengths` also has 32768, and `idle_baseline_s` is 30. The new lengths add entries and change no existing entry. The longer idle baseline gives `idle_base_power_w` more samples, so `energy_above_idle_wh` of a prefill window can differ a little from older runs. The run takes longer, so the whole-run `energy_wh` grows.
+
 The mixed load benchmark (`mixed_load.json`) adds no era. It changes no existing metric. Its results compare only within one `benchmark_version`.
 
 The answer quality step (`quality.json`) adds no era and does not change `SCHEMA_VERSION`. Its results compare only within one `benchmark_version`.

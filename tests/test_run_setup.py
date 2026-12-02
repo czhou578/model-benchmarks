@@ -82,6 +82,12 @@ def test_server_values_come_before_command_flags(tmp_path, monkeypatch):
     assert limits["gpu_memory_utilization"] == 0.5 and limits["kv_cache_tokens"] == 99000
     assert limits["max_num_seqs"] == 4 and limits["source"]["max_num_seqs"] == "command"
     assert limits["quantization"] == "fp4" and limits["dtype"] is None and limits["source"]["dtype"] is None
+    # The command has no flag that sets the thinking mode: each field is None.
+    assert setup["reasoning_setup"] == dict.fromkeys(rs.REASONING_FLAGS)
+    thinking = [*command, "--reasoning-parser", "qwen3", "--default-chat-template-kwargs={\"enable_thinking\": false}"]
+    assert rs.server_setup("http://h:9", None, "tiny", thinking, hub=hub)["reasoning_setup"] == {
+        "reasoning_parser": "qwen3", "default_chat_template_kwargs": '{"enable_thinking": false}',
+        "chat_template": None, "generation_config": None}
     assert rs.option_value(["--dtype", "auto", "--dtype=bf16"], "--dtype") == "bf16"
     assert rs.option_value(["--dtype"], "--dtype") is None
 
@@ -94,6 +100,7 @@ def test_external_mode_without_metrics_and_without_server(tmp_path, monkeypatch)
     monkeypatch.setattr(rs.requests, "get", lambda url, **kw: (_ for _ in ()).throw(OSError("refused")))
     setup = rs.server_setup("http://h:9", None, "tiny", None, hub=tmp_path)
     assert setup["model"]["id"] is None and setup["server_limits"]["max_model_len"] is None
+    assert setup["reasoning_setup"] is None  # external mode: no server command
 
 
 def test_memory_points_and_swap_change():

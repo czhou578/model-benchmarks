@@ -118,6 +118,7 @@ GPU data (`GpuMonitor.stop` for the whole run, `_window_summary` for one window)
 | `cpu_busy_cores_avg`, `cpu_busy_cores_peak` | cores | Mean number of busy CPU cores between two samples, from `/proc/stat`. It counts all processes of the system, not only the model server. Runs before this field do not have it. |
 | `sys_temp_peak_zone` | | `type` of the hottest zone in the sample with `sys_temp_peak_c`. |
 | `energy_wh` | Wh | Power integrated over the sample timestamps (`gpu_energy_wh`). See [methodology.md](methodology.md#gpu-samples). |
+| `idle` | | Whole run only, after an idle baseline. The state of the loaded server with no request: `num_samples`, `duration_s`, `gpu_power_avg_w`, the temperature fields, and the two `cpu_busy_cores` fields, over the idle samples only. A `cpu_busy_cores_avg` near 1 or above shows a server that keeps CPU cores busy while it waits, when no other work runs on the machine. |
 | `idle_base_power_w` | W | Window only, after an idle baseline. Mean power of the idle samples. |
 | `energy_above_idle_wh` | Wh | Window only. `energy_wh` − `idle_base_power_w` × `duration_s`. It can be negative. |
 | `window_input_tokens` | tokens | Prefill windows only. Input tokens of the warm-up request and of all successful repetitions. |
@@ -137,6 +138,7 @@ GPU data (`GpuMonitor.stop` for the whole run, `_window_summary` for one window)
 
 | `model` | The model that the server loaded (`server_setup` in `harness/run_setup.py`). See the next table. |
 | `server_limits` | The limits of the server. See the next table. |
+| `reasoning_setup` | The flags of the server command that set the thinking mode: `reasoning_parser`, `default_chat_template_kwargs`, `chat_template`, `generation_config`. A flag that the command does not have is `null`. The whole block is `null` in external mode. vLLM reports none of these values, so the block shows the setup, not the behavior. The `reasoning_share` fields and `reasoning.json` show the behavior. |
 
 The runner writes the file before it starts the server. Then `vllm_server_version`, `model`, and `server_limits` are `null`. The runner writes the file again after readiness, with these fields.
 
@@ -455,7 +457,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 Old run dirs differ from this page. [comparability.md](comparability.md) names the eras E0 to E5 and tells which metrics you can compare.
 
 - Runs before the temperature change have no `gpu_temp_*` and `sys_temp_*` fields, and no temperature columns in `gpu_samples.csv`.
-- Runs before December 2026 have no `memory` block in `summary.json`, and no `model` and `server_limits` in `environment.json`.
+- Runs before December 2026 have no `memory` block and no `gpu.idle` block in `summary.json`, and no `model`, `server_limits`, and `reasoning_setup` in `environment.json`.
 
 E0 runs (July 2026):
 

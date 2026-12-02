@@ -616,7 +616,7 @@ def main():
 
     env = collect_environment()
     # Set after readiness: the vLLM version, the model, and the limits that the server reports.
-    env.update(vllm_server_version=None, model=None, server_limits=None)
+    env.update(vllm_server_version=None, model=None, server_limits=None, reasoning_setup=None)
     save_json(run_dir / "environment.json", env)
     print(f"[core_runner] environment: {env.get('gpu_name')}, torch={env.get('torch_version')}, vllm={env.get('vllm_version')}")
 

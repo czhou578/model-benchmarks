@@ -94,8 +94,14 @@ concurrency_levels: [1, 2, 4, 8, 16]
 concurrency_requests_per_level: 16
 concurrency_max_tokens: 256
 concurrency_temperature: 0.0
-context_lengths: [32768, 65536]
+# 131072 is half of --max-model-len. The 16G KV pool holds it.
+context_lengths: [32768, 65536, 131072]
 context_repeats: 5
+# The default list stops at 8192. 32768 adds the cold prefill point of a long agent history.
+prefill_target_lengths: [512, 2048, 8192, 32768]
+# The default is 5 s. 30 s gives a steadier idle power, and enough samples for the
+# idle temperature and the idle busy CPU cores (gpu.idle in summary.json).
+idle_baseline_s: 30
 
 # A thinking model spends hundreds of tokens before its first tool call.
 tool_calling_max_tokens: 4096
