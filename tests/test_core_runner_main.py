@@ -143,7 +143,7 @@ def test_new_skip_flags_leave_out_their_steps(tmp_path, monkeypatch):
 def test_config_keys_set_deep_context_tokens_and_idle_baseline(tmp_path, monkeypatch):
     seen: dict = {}
     _run_main(tmp_path, monkeypatch, seen=seen)
-    assert seen["deep_context"]["output_tokens"] == 64
+    assert seen["deep_context"]["output_tokens"] == 256
     assert _FakeMonitor.idle_records == 5
 
     extra = {"deep_context_output_tokens": 16, "idle_baseline_s": 2.0, "monitor_interval_s": 0.5}

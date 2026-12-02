@@ -9,7 +9,7 @@ A run executes the benchmarks below in sequence. Each benchmark writes one file 
 | Benchmark | Output file | Main metric | Unit |
 |---|---|---|---|
 | Latency sweep | `latency.json` | Median and p99 TTFT, prompts of 32 to 16K tokens | s |
-| Deep context | `deep_context.json` | Median TTFT at each `context_lengths` value, for example 32K and 64K tokens | s |
+| Deep context | `deep_context.json` | Median TTFT and median decode rate at each `context_lengths` value, for example 32K and 64K tokens | s, tokens/s |
 | TTFT breakdown | `ttft_breakdown.json` | Server queue time and post-queue time | ms |
 | Decode speed | `decode.json` | Mean decode rate at 512, 1K, and 2K output tokens | tokens/s |
 | Reasoning | `reasoning.json` | Thinking tokens and answer tokens per prompt | tokens |

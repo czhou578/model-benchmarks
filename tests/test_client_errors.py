@@ -154,7 +154,8 @@ def test_deep_context_records_failure_and_runs_next_length():
     calls: list[int] = []
 
     class _Client:
-        def generate(self, prompt, max_tokens=256, temperature=0.0, cache_salt=None):
+        def generate(self, prompt, max_tokens=256, temperature=0.0, cache_salt=None,
+                     continuous_usage=False):
             calls.append(len(prompt))
             if len(calls) == 1:
                 raise RuntimeError("HTTP 400: prompt is longer than max-model-len")

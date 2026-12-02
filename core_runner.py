@@ -167,7 +167,7 @@ def step_deep_context(run: Run) -> None:
     assert run.client is not None
     context_lengths = run.cfg["context_lengths"]
     context_repeats = run.cfg.get("context_repeats", 5)
-    output_tokens = int(run.cfg.get("deep_context_output_tokens", 64))
+    output_tokens = int(run.cfg.get("deep_context_output_tokens", 256))
     print(f"[core_runner] deep context benchmark over {context_lengths} ({context_repeats} reps each)")
     results = run_deep_context(
         run.client, context_lengths, output_tokens=output_tokens, repeats=context_repeats

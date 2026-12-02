@@ -32,7 +32,7 @@ Most of these values have no model config key. The table names the key where one
 | Benchmark | Prompt | `max_tokens` | Requests per setting | Cache salt | Warm-up and pauses |
 |---|---|---|---|---|---|
 | Latency | `build_prompt_of_length(n)` | 8 | `latency_repeats` | new UUID per request | none |
-| Deep context | `build_prompt_of_length(n)` | `deep_context_output_tokens` (default 64) | `context_repeats` | new UUID per request | none |
+| Deep context | `build_prompt_of_length(n)` | `deep_context_output_tokens` (default 256) | `context_repeats` | new UUID per request | none |
 | TTFT breakdown | document text, calibrated to the exact length | 1 | `ttft_repetitions` | new UUID per request | 0.5 s pause between requests |
 | Decode | `build_prompt_of_length(128)` | each `decode_lengths` value | 1 | new UUID per request | none |
 | Reasoning | `reasoning_prompts` | `reasoning_max_tokens` (4096) | 1 | new UUID per request | none |
@@ -50,6 +50,20 @@ All requests use temperature 0, except the concurrency requests, which use `conc
 - `stat_summary` calls `percentile` for p95. It also gives the mean, the median, the minimum, and the maximum.
 - With 10 requests, p95 lies between the 9th and the 10th sorted value, and p99 is near the maximum. With 5 requests, p95 lies between the 4th and the 5th value.
 - The runner takes one sample set per setting in each run. It does not repeat a whole run, and it reports no confidence intervals.
+
+## Decode rate at depth
+
+The deep context benchmark also measures the decode speed after a long prompt. A long agent session decodes with a deep context, and each decode step reads the whole KV cache.
+
+- Each deep context request asks vLLM for per-chunk usage (`continuous_usage=True`). The TTFT and prefill fields keep their method. TTFT does not depend on `max_tokens`.
+- `decode_at_depth` in `benchmarks/latency.py` gives one rate for each request. The rate is the tokens that arrive after the first text event, divided by the time after the first text event.
+- The token counts come from the per-chunk usage. So an event with several tokens, for example with speculative decoding, counts all its tokens.
+- The rate counts all output tokens: reasoning text and answer text. A thinking model thus gives the rate of its reasoning text. `decode_reasoning_share` tells the share of reasoning text.
+- The event gap is the median time between two text events of one request. vLLM sends one event for each engine step. vLLM reports no step count, so the event gap is an estimate of the time of one engine pass. Network delays and merged events also change it.
+- A request gives no rate when it stops before `max_tokens`, when it has fewer than two text events, or when the server sends no per-chunk usage. Such a request still counts in the TTFT statistics.
+- The decode fields are statistics over the requests with a rate. The median is the main value.
+
+Compare the decode rate between the depths of one model. A thinking model and a model without thinking decode different text, so a comparison between them is less exact. The rate also comes from the client clock, so it includes the network time of each event.
 
 ## Cache isolation
 

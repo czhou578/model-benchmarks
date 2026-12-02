@@ -77,6 +77,8 @@ Runs of this era have `harness.schema_version` 5.
 - Tool calling (#138): a task that raises an exception has the `details` `Exception: <error>`. Now `failure_modes.request_failed` counts it. Before, it counted in `no_tool_call` or in no mode. Scores do not change.
 - Client TTFT: a stream with no text event, for example a hidden first token of Inkling 2 Mini, now gets the time of the first chunk with a nonzero `usage.completion_tokens`. Before, its client TTFT was `NaN` and its `effective_prefill_tps` was `null`. A stream with a text event gets the same value as before. Thus this fix adds no era and does not change `SCHEMA_VERSION`.
 
+The decode rate at depth in `deep_context.json` adds no era and does not change `SCHEMA_VERSION`. It adds new fields only. The TTFT and prefill fields keep their method. The default `deep_context_output_tokens` changes from 64 to 256, so the deep context step takes longer. Thus the whole-run `energy_wh` and the run time grow.
+
 The sandbox step ([sandbox.md](sandbox.md)) adds no era. Its results compare only within one `benchmark_version`
 of `sandbox.json`, one agent-eval commit, one version of each task set, and one set of limits and agents.
 
