@@ -21,6 +21,7 @@ One run writes one run dir: `<results-dir>/<name>/<YYYYMMDD_HHMMSS>/`. [model-co
 | `flops_analysis.json` | `run_flops_analysis` | always |
 | `tool_calling.json` | `run_tool_calling_benchmark` | when the benchmark ends without an error |
 | `spec_enabled.json`, `spec_disabled.json`, `spec_comparison.json` | `step_spec_comparison`, `compare_spec_decode_results` | with `--compare-spec` |
+| `spec_enabled_classes.json`, `spec_disabled_classes.json` | `step_spec_comparison`, `run_decode_classes` | with `--compare-spec`, without `--skip-decode-classes`, if the class run of the variant succeeds |
 | `resolved_server_spec_enabled.json`, `resolved_server_spec_disabled.json` | `VllmServer.save_metadata` | with `--compare-spec` |
 | `vllm_spec_enabled.log`, `vllm_spec_disabled.log` | `VllmServer.start` | with `--compare-spec` |
 | `gpu_samples.csv` | `GpuMonitor.stop` | when the monitor took at least one sample |
@@ -333,6 +334,15 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 | `spec_enabled`, `spec_disabled` | | Copies of `spec_enabled.json` and `spec_disabled.json`. |
 | `delta.<length>.tok_s_improvement_pct` | % | (enabled − disabled) / disabled × 100 of `tok_per_sec_avg`. |
 | `delta.<length>.ttft_change_pct` | % | The same formula for `ttft_s`. |
+| `by_class.status` | | `completed`, or `failed` when the class run of a variant failed. No `by_class` key with `--skip-decode-classes` or in old runs. |
+| `by_class.config` | | `max_tokens` and `repeats` of the class runs. |
+| `by_class.errors` | | Only when `failed`: the error text for each failed variant (`spec_enabled`, `spec_disabled`). |
+| `by_class.per_class.<class>.spec_enabled_tok_per_sec_median`, `spec_disabled_tok_per_sec_median` | tokens/s | `tok_per_sec_median` of the class in each variant. `null` when the class has no successful request or no entry. |
+| `by_class.per_class.<class>.speedup` | ratio | enabled / disabled of the two medians, 3 decimals. `null` when a median is `null`. |
+| `by_class.per_class.<class>.tok_s_improvement_pct` | % | (enabled − disabled) / disabled × 100 of the two medians. |
+| `by_class.speedup_range` | | `speedup_min`, `speedup_max`, and their classes `min_class`, `max_class`. All `null` when no class has a speed-up. |
+
+`by_class` holds only the comparison. The raw class results are in `spec_enabled_classes.json` and `spec_disabled_classes.json`.
 
 ## CSV files and logs
 

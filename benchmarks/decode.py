@@ -113,3 +113,43 @@ def compare_spec_decode_results(spec_results: dict[str, Any],
         "delta": delta,
     }
 
+
+def compare_spec_class_results(spec_results: dict[str, Any],
+                               no_spec_results: dict[str, Any]) -> dict[str, Any]:
+    """Compare the per-class decode rates of the two variants.
+
+    The input is the result of ``run_decode_classes`` for each variant. The
+    function compares ``tok_per_sec_median`` of each class. A missing class
+    or a ``null`` median gives ``null`` for the speed-up and the percentage.
+    """
+
+    spec_classes = spec_results.get("per_class") or {}
+    no_spec_classes = no_spec_results.get("per_class") or {}
+    per_class: dict[str, Any] = {}
+    for name in [*spec_classes, *(k for k in no_spec_classes if k not in spec_classes)]:
+        spec_tps = (spec_classes.get(name) or {}).get("tok_per_sec_median")
+        no_spec_tps = (no_spec_classes.get(name) or {}).get("tok_per_sec_median")
+        speedup = tps_pct = None
+        if isinstance(spec_tps, (int, float)) and isinstance(no_spec_tps, (int, float)) and no_spec_tps > 0:
+            speedup = round(spec_tps / no_spec_tps, 3)
+            tps_pct = round((spec_tps - no_spec_tps) / no_spec_tps * 100, 2)
+        per_class[name] = {
+            "spec_enabled_tok_per_sec_median": spec_tps,
+            "spec_disabled_tok_per_sec_median": no_spec_tps,
+            "speedup": speedup,
+            "tok_s_improvement_pct": tps_pct,
+        }
+
+    known = {name: v["speedup"] for name, v in per_class.items() if v["speedup"] is not None}
+    min_class = min(known, key=known.__getitem__) if known else None
+    max_class = max(known, key=known.__getitem__) if known else None
+    return {
+        "per_class": per_class,
+        "speedup_range": {
+            "speedup_min": known[min_class] if min_class else None,
+            "speedup_max": known[max_class] if max_class else None,
+            "min_class": min_class,
+            "max_class": max_class,
+        },
+    }
+
