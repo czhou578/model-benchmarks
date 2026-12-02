@@ -381,7 +381,7 @@ set, `prefix_cache_hit_rate` and `prefix_cache_best_rate`.
 | `by_class.per_class.<class>.speedup` | ratio | enabled / disabled of the two medians, 3 decimals. `null` when a median is `null`. |
 | `by_class.per_class.<class>.tok_s_improvement_pct` | % | (enabled − disabled) / disabled × 100 of the two medians. |
 | `by_class.speedup_range` | | `speedup_min`, `speedup_max`, and their classes `min_class`, `max_class`. All `null` when no class has a speed-up. |
-| `by_class.transcripts` | | `compared` and `identical`: the requests with text in both variants, and those with identical text. `per_class.<class>` has the same two counts. `differences[]` names each request that differs: `class`, `prompt_index`, `repeat`, `common_chars`, and the two text lengths. Two texts are identical when the shorter text is the start of the longer text. Runs before this field do not have it. |
+| `by_class.transcripts` | | `compared` and `identical`: the requests with text in both variants, and those with identical text. `per_class.<class>` has the same two counts. `differences[]` names each request that differs: `class`, `prompt_index`, `repeat`, `common_chars`, and the two text lengths. Two texts are identical when the shorter text is the start of the longer text. `repeat_check.<variant>` counts the repeats of one variant that give the same text as repeat 0 of their prompt; it compares nothing with `decode_class_repeats` 1. Runs before this field do not have it. |
 
 `by_class` holds only the comparison. The raw class results are in `spec_enabled_classes.json` and `spec_disabled_classes.json`.
 

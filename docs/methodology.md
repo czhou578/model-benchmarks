@@ -172,6 +172,7 @@ In steps 2 and 3, the runner also runs the per-class decode benchmark (`run_deco
 
 - `speedup` is the enabled median divided by the disabled median.
 - `transcripts` compares the output text of each request in the two variants. At temperature 0, speculative decoding must not change the text. The client stops each stream after a number of answer tokens, so the two texts can end at different places. Thus two texts are identical when the shorter text is the start of the longer text. A difference can come from the draft, or from numeric noise between two server starts.
+- Read `transcripts.repeat_check` first. It needs `decode_class_repeats` 2 or more. It shows if one variant gives the same text two times for the same prompt. A server that does not, also gives different texts between the two variants, and the comparison then says nothing about speculative decoding. One live check found such a server: the same request at temperature 0 gave two texts that differed after 63 characters.
 - The speed-up depends on the output content. So one prompt shows only one point of the range.
 - The keys `decode_class_answer_tokens`, `decode_class_reasoning_max_tokens`, and `decode_class_repeats` apply. The medians are rates of the answer text.
 - `--skip-decode-classes` removes the class part. `spec_comparison.json` then has no `by_class` key.
