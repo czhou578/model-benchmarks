@@ -96,7 +96,7 @@ All requests use temperature 0, except the concurrency requests, which use `conc
 - The edited sentence is the first sentence after `edit_position` × the text length. The default 0.875 matches a reference case: a prompt of 8K tokens with one line changed at 7K.
 - Two `/tokenize` requests give the first changed token and the token count change (`edit_token_delta`). vLLM can reuse the full blocks before the first changed token. `expected_cached_share` is that share.
 - The benchmark reads `enable_prefix_caching` and `block_size` from `/metrics`. When the cache is off, it sends no probe and writes `status: prefix_cache_off`.
-- vLLM reports `cached_tokens` only with `--enable-prompt-tokens-details`. Without it, every length gets `status: no_cache_hit`, but the TTFT ratios stay valid.
+- vLLM reports `cached_tokens` only with `--enable-prompt-tokens-details`. Without it, every length gets `status: no_cached_tokens`, and the cached shares are 0. The TTFT values and the speed-ups stay valid, so read the cache effect from them.
 - A cold request with `cached_tokens` above 0 gives `status: cold_cache_hit`. Then the cold TTFT is not a cold value.
 - After an out-of-memory error or a lost connection, the benchmark skips all later lengths in the list.
 

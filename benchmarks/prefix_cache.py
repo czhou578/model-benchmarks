@@ -164,7 +164,7 @@ def run_prefix_cache(client: ModelClient, target_lengths: list[int] | None = Non
         cold_hits = sum(r["cold"]["cached_tokens"] > 0 for r in rows)
         if status == "success":
             status = ("request_error" if not rows else "cold_cache_hit" if cold_hits
-                      else "no_cache_hit" if not any(r["warm"]["cached_tokens"] for r in rows) else "success")
+                      else "no_cached_tokens" if not any(r["warm"]["cached_tokens"] for r in rows) else "success")
         result["per_length"][key] = {
             "status": status, "requested_tokens": length, "n_repetitions": len(rows) + len(errors),
             "n_success": len(rows), "cold_cache_hits": cold_hits, "errors": errors,

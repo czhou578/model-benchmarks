@@ -309,7 +309,7 @@ Each request uses `max_tokens` from `reasoning_max_tokens` (default 4096). Old r
 
 | `per_length.<length>` field | Unit | Meaning |
 |---|---|---|
-| `status` | | `success`, `no_cache_hit` (no warm request had a cached token), `cold_cache_hit`, `oom`, `server_unavailable`, `request_error`, or `skipped_after_oom`. |
+| `status` | | `success`, `no_cached_tokens` (no warm request reported a cached token: the cache missed, or the server does not report cached tokens), `cold_cache_hit`, `oom`, `server_unavailable`, `request_error`, or `skipped_after_oom`. |
 | `requested_tokens`, `n_repetitions`, `n_success`, `errors` | tokens, count | Length, repetitions, repetitions without an error, and the text of each error. |
 | `cold_cache_hits` | count | Cold requests with `cached_tokens` above 0. |
 | `per_request[].first_changed_token`, `edit_token_delta` | tokens | The first token that the edit changes, and the token count change. `first_changed_token` is `null` without a `/tokenize` token list. |

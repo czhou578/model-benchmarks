@@ -84,7 +84,7 @@ def test_cache_off_sends_no_probe(monkeypatch):
 
 def test_no_hit_cold_hit_and_oom_get_a_status(monkeypatch):
     result = pc.run_prefix_cache(_FakeClient(cache=False), [512], repetitions=2)
-    assert result["per_length"]["512"]["status"] == "no_cache_hit"
+    assert result["per_length"]["512"]["status"] == "no_cached_tokens"
 
     result = pc.run_prefix_cache(_FakeClient(fail_at=1000), [512, 2048, 4096], repetitions=2)
     assert [result["per_length"][k]["status"] for k in ("512", "2048")] == ["success", "oom"]
