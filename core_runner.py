@@ -39,7 +39,11 @@ import yaml
 
 from benchmarks.architecture_flops import run_flops_analysis
 from benchmarks.concurrency import run_concurrency_test
-from benchmarks.decode import compare_spec_decode_results, run_decode_speed
+from benchmarks.decode import (
+    compare_spec_class_results,
+    compare_spec_decode_results,
+    run_decode_speed,
+)
 from benchmarks.decode_classes import run_decode_classes
 from benchmarks.decode_classes import summary_entry as decode_classes_summary
 from benchmarks.latency import run_deep_context, run_latency_sweep
@@ -364,6 +368,9 @@ def step_spec_comparison(run: Run) -> None:
 
     The runner removes the speculative decoding flags of ``server.command``
     from both variants. The enabled variant then adds ``speculative_config``.
+    Each variant also runs the per-class decode benchmark on the same server,
+    unless ``--skip-decode-classes`` is set. A failed class run gives
+    ``by_class.status: failed``, and the length comparison continues.
     """
     if run.summary["server_mode"] != "managed" or run.server is None:
         raise ValueError("--compare-spec requires managed server mode")
@@ -378,6 +385,21 @@ def step_spec_comparison(run: Run) -> None:
     run.server.stop()
     run.server.save_metadata(run.run_dir / "resolved_server.json")
     run.server = None
+    class_cfg = None if getattr(run.args, "skip_decode_classes", False) else {
+        "max_tokens": int(run.cfg.get("decode_class_max_tokens", 256)),
+        "repeats": int(run.cfg.get("decode_class_repeats", 1)),
+    }
+    class_results: dict[str, Any] = {}
+    class_errors: dict[str, str] = {}
+
+    def run_classes(label: str, client: ModelClient) -> None:
+        """Run the per-class benchmark. An error goes to *class_errors*, and the step continues."""
+        try:
+            class_results[label] = run_decode_classes(client, **(class_cfg or {}))
+            save_json(run.run_dir / f"{label}_classes.json", class_results[label])
+        except Exception as exc:
+            class_errors[label] = f"{type(exc).__name__}: {exc}"
+            print(f"[core_runner] warning: decode class run of {label} failed: {exc}")
 
     def run_variant(label: str, command: list[str]) -> dict[str, Any]:
         variant_server = make_managed_server(
@@ -388,7 +410,10 @@ def step_spec_comparison(run: Run) -> None:
             variant_server.start()
             variant_client = make_client(run.cfg)
             wait_for_endpoint(variant_client, run.cfg, variant_server)
-            return run_decode_speed(variant_client, output_lengths)
+            results = run_decode_speed(variant_client, output_lengths)
+            if class_cfg is not None:
+                run_classes(label, variant_client)
+            return results
         finally:
             variant_server.stop()
             variant_server.save_metadata(run.run_dir / f"resolved_server_{label}.json")
@@ -401,6 +426,13 @@ def step_spec_comparison(run: Run) -> None:
     save_json(run.run_dir / "spec_disabled.json", non_spec_results)
     comparison = compare_spec_decode_results(spec_results, non_spec_results, output_lengths)
     comparison["config"]["removed_server_flags"] = removed_flags
+    if class_cfg is not None:
+        # Only the comparison: the raw results are in spec_*_classes.json.
+        by_class: dict[str, Any] = {"status": "failed", "config": class_cfg, "errors": class_errors}
+        if not class_errors:
+            by_class = {"status": "completed", "config": class_cfg, **compare_spec_class_results(
+                class_results["spec_enabled"], class_results["spec_disabled"])}
+        comparison["by_class"] = by_class
     run.record("spec_comparison", comparison)
 
 

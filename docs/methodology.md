@@ -128,6 +128,15 @@ The comparison needs managed mode and `speculative_config`. It runs after all ot
 3. It starts the server with the command without speculative decoding flags, and runs the decode benchmark again.
 4. It compares `tok_per_sec_avg` and `ttft_s` of the two variants for each length.
 
+In steps 2 and 3, the runner also runs the per-class decode benchmark (`run_decode_classes`) on the same server start.
+`compare_spec_class_results` then compares `tok_per_sec_median` of each prompt class:
+
+- `speedup` is the enabled median divided by the disabled median.
+- The speed-up depends on the output content. So one prompt shows only one point of the range.
+- The keys `decode_class_max_tokens` (default 256) and `decode_class_repeats` (default 1) apply.
+- `--skip-decode-classes` removes the class part. `spec_comparison.json` then has no `by_class` key.
+- If the class run of a variant fails, the runner records `by_class.status: failed` and the error. The length comparison continues.
+
 - Each variant sends one request per length.
 - The GPU monitor runs during both variants. Their samples are part of the run totals.
 - The runner removes a `--speculative-config` flag that `server.command` already contains. So the disabled variant does not use speculative decoding. Runs before this change used speculative decoding in both variants when `server.command` had the flag.
