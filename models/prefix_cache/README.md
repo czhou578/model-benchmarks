@@ -12,5 +12,6 @@ server arguments are the same. `tests/test_model_configs.py` checks this.
 |---|---|---|
 | `qwen3.8_27b_nvidia_nvfp4.yml` | `models/qwen3.8_27b_nvidia_nvfp4.yml` | Not run yet |
 | `inkling2_mini_26b_a3b_thinkingmachines_nvfp4.yml` | `models/inkling2_mini_26b_a3b_thinkingmachines_nvfp4.yml` | Not run yet |
+| `qwen4_35b_a3b_qwen_fp8.yml` | `models/qwen4_35b_a3b_qwen_fp8.yml` | Run on 2026-12-04 |
 
 The run dir name ends in `-prefix-cache`, so the results stay apart from the speed runs.
