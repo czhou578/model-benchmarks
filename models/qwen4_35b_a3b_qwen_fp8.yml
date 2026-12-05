@@ -1,0 +1,115 @@
+# Qwen4-35B-A3B (MoE, 35B parameters in total, 3B active) with the FP8 weights from Qwen.
+#
+# vLLM support: this config runs the vLLM image that the vLLM recipe names for the model, pinned by its digest:
+#   vllm/vllm-openai:qwen4 (arm64), vLLM 0.1.dev26393+gf247de72b, CUDA 13.2. Pull it before the run.
+# The harness starts `docker run` as a managed server, in the same way as the Inkling 2 Mini config. Read the
+# comment in models/inkling2_mini_26b_a3b_thinkingmachines_nvfp4.yml for the `sh -c` form. If a run stops in an
+# unusual way, look for a container that is left:
+#   docker ps -a --filter name=qwen4-bench
+#
+# Facts from the first starts on the DGX Spark (2026-12-04):
+#   - --kv-cache-dtype nvfp4 (the recipe value) fails at startup: the NVFP4 attention kernel of the image supports
+#     compute capability 12.0 only, and the GB10 is 12.1. This config uses fp8.
+#   - The image has a default GPU memory utilization of 1.0. It then leaves about 2 GiB for the host. The model
+#     needs about 78 GiB before the KV cache (37 GiB of weights on the GPU, and a pinned embedding table on the
+#     CPU side). 0.80 gives a KV cache of about 15 GiB and keeps about 19 GiB for the host.
+#   - The weights are 56 GiB. Download them before the run: the frontend waits only 10 minutes for the engine.
+#   - --privileged and VLLM_USE_RUST_FRONTEND=1 come from the recipe command. A start without them is not tested.
+#
+# Differences from the recipe command, to match the other speed configs: --no-enable-prefix-caching,
+# --max-model-len 262144 (the recipe uses `auto`, which gives 1,048,576), --max-num-seqs 16,
+# --max-num-batched-tokens 8192, --enable-per-request-metrics, --generation-config vllm, and no
+# --speculative-config in the command (--compare-spec adds it).
+#
+# Run the config through memory_guard.py:
+#   python memory_guard.py --min-start-gib 90 -- python -u core_runner.py \
+#     --model models/qwen4_35b_a3b_qwen_fp8.yml --compare-spec
+name: qwen4-35b-a3b-qwen-fp8
+server:
+  mode: managed
+  command:
+    - sh
+    - -c
+    - >-
+      exec docker run --rm --name qwen4-bench --gpus all --privileged --ipc=host --network host
+      -e HF_HUB_OFFLINE=1
+      -e VLLM_USE_RUST_FRONTEND=1
+      -v "$HOME/.cache/huggingface:/root/.cache/huggingface"
+      vllm/vllm-openai@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
+      "$@"
+    # $0 of the shell. The image entrypoint is `vllm serve`, and the arguments
+    # after this item go to it.
+    - sh
+    - Qwen/Qwen4-35B-A3B-FP8
+    - --host
+    - "127.0.0.1"
+    - --port
+    - "8000"
+    - --trust-remote-code
+    - --tensor-parallel-size
+    - "1"
+    - --gpu-memory-utilization
+    - "0.80"
+    - --max-model-len
+    - "262144"
+    - --max-num-seqs
+    - "16"
+    - --max-num-batched-tokens
+    - "8192"
+    - --disable-flashinfer-autotune
+    - --kv-cache-dtype
+    - fp8
+    - --attention-config.indexer_kv_dtype
+    - fp8
+    - --no-enable-prefix-caching
+    - --reasoning-parser
+    - qwen4
+    - --tool-call-parser
+    - qwen4
+    - --enable-auto-tool-choice
+    - --enable-per-request-metrics
+    - --generation-config
+    - vllm
+  startup_timeout_s: 900
+  # vLLM in the container needs time to stop. After this wait the harness
+  # kills only the docker client, and the container can stay.
+  shutdown_timeout_s: 120
+
+endpoint:
+  base_url: "http://127.0.0.1:8000"
+  model_name: "Qwen/Qwen4-35B-A3B-FP8"
+  chat: true
+ready_timeout_s: 900
+monitor_interval_s: 1.0
+prompt_lengths: [32, 128, 512, 2048, 8192, 16384]
+latency_repeats: 10
+decode_lengths: [512, 1024, 2048]
+reasoning_max_tokens: 4096
+reasoning_prompts:
+  - "Solve: if a train travels 60 miles in 45 minutes, what is its speed in mph? Show your reasoning."
+  - "A farmer has 17 sheep, all but 9 die. How many are left? Explain your reasoning step by step."
+  - "Solve: if a train travels 60 miles in 45 minutes, what is its speed in mph?"
+  - "A farmer has 17 sheep, all but 9 die. How many are left?"
+  - >-
+    A bag contains 3 red marbles and 5 blue marbles. If you draw two marbles without replacement, what is the probability that both are blue? Show each step of your calculation.
+  - >-
+    Write a Python function that finds the longest palindromic substring in a given string. Explain your algorithm choice and trace through an example like "babad" or "cbbd".
+
+concurrency_levels: [1, 2, 4, 8, 16]
+concurrency_requests_per_level: 16
+concurrency_max_tokens: 256
+concurrency_temperature: 0.0
+# 131072 is half of --max-model-len.
+context_lengths: [32768, 65536, 131072]
+context_repeats: 5
+# The default list stops at 8192. 32768 adds the cold prefill point of a long agent history.
+prefill_target_lengths: [512, 2048, 8192, 32768]
+# The default is 5 s. 30 s gives a steadier idle power, and enough samples for the
+# idle temperature and the idle busy CPU cores (gpu.idle in summary.json).
+idle_baseline_s: 30
+
+# A thinking model spends hundreds of tokens before its first tool call.
+tool_calling_max_tokens: 4096
+
+# The checkpoint holds MTP weights. --compare-spec appends this config. It is the value of the vLLM recipe.
+speculative_config: '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
